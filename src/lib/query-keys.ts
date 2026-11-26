@@ -16,7 +16,6 @@ export const queryKeys = {
   dashboard: {
     all: ["dashboard"] as const,
     insights: () => [...queryKeys.dashboard.all, "insights"] as const,
-    weeklyProgress: () => [...queryKeys.dashboard.all, "weeklyProgress"] as const,
   },
   sandboxes: {
     all: ["sandboxes"] as const,

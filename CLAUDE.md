@@ -3,7 +3,8 @@
 Personal app for putting in hours and seeing honest progress.
 - **Skills**: tasks (To do / Doing / Done) with quick time logs toward an hour target. Each skill has an icon + color (round badge).
 - **Sandboxes**: deep-work projects with an hour target, quick session logs, a radial dial with a marker every 20h (markers can be named), and link resources.
-- **Tracker** (`/dashboard/tracker`): the daily plan. Task table with estimate/actual time, end-of-day review, carry-over into the next day, history.
+- **Tracker** (`/dashboard/tracker`): the daily plan. Task table with estimate/actual time, end-of-day review, carry-over into the next day. History = the day timeline grouped by week.
+- **Overview** (`/dashboard`): tracker KPIs, hours per day, a 13-week heatmap (Hours / Plan), then skills.
 
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
 
@@ -18,7 +19,7 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Ra
 
 ## Commands
 - `pnpm dev` / `pnpm build` / `pnpm lint` (`eslint .`, flat config).
-- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0027` = tracker tables; the nullable `icon` columns on `skillcard` and `sandboxes` are in the schema and need the next generated migration). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
+- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0028` = `icon` columns on `skillcard` and `sandboxes`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
 
 ## Where things are
 ```
@@ -27,7 +28,7 @@ src/actions/        Server Actions, one file per domain: skillCard, skillTask, t
 src/app/            routes (below); providers/ (QueryProvider, AppearanceProvider = next-themes + MotionConfig);
                     the root layout holds the only <Toaster>
 src/components/ui/  design system primitives
-src/components/dashboard/<feature>/  home, skill-page, skillcardComponents, sandbox, tracker,
+src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox, tracker,
                     insights (WeeklyHoursCard, shared), sidebar (nav-config.ts, CommandPalette = Ctrl/⌘K),
                     IconPicker.tsx (icon/color pickers + AppearanceDialog)
 src/components/landing/  landing page; previews render real components with demo-data.ts
@@ -44,7 +45,7 @@ src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (U
 |---|---|---|
 | `/` | landing (server checks session for the CTA) | demo data |
 | `/sign-in` | Google button; handles `?next=` + `?error=` | — |
-| `/dashboard` | `HomeDashboard` | skills, dashboard insights, 7-week progress |
+| `/dashboard` | `HomeDashboard` | skills, dashboard insights (subtitle + skill cards), tracker history (KPIs, chart, heatmap) |
 | `/dashboard/skills/[slug]` | `SkillPage` | tasks (+minutes), insights, tag suggestions |
 | `/dashboard/tracker` | `TrackerPage` | day (`?date=`), history (`?tab=history`, the sidebar's History), `?add=1` focuses Add a task |
 | `/dashboard/sandbox` | `SandboxListView` | sandboxes with totals + 14-day activity |
@@ -56,6 +57,7 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - `user` → `skillCard` → `skillTask` → `timeLog` (timeLog also has `skill_id`, `user_id`). `skillCard.slug` is unique per user.
 - `icon` on `skillcard` and `sandboxes` is a key from `lib/item-icons.ts` (null = guessed from name/category); render with `IconBadge`.
 - `user` → `sandboxes` → `sandbox_logs` (minutes + `logged_date`), `sandbox_resources`, `sandbox_milestones` (named markers only). Totals are summed from logs.
+- `getTrackerHistory` returns 91 days (`TRACKER_HISTORY_DAYS`, 13 weeks) of `TrackerDaySummary`; Overview and History share that query.
 - `user` → `tracker_days` (unique `(user_id, date)`) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
 - All FKs cascade, so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
 

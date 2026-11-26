@@ -55,6 +55,7 @@ export function summarizeDay(day: TrackerDay): TrackerDaySummary {
     actualWithEstimate,
     carriedOut,
     learned: day.learned,
+    titles: day.tasks.slice(0, 4).map((t) => t.title),
   };
 }
 
@@ -77,6 +78,17 @@ export function shiftDate(key: string, days: number): string {
   const d = new Date(`${key}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/** The Monday of the week containing `key` (weeks start on Monday). */
+export function mondayOf(key: string): string {
+  const dow = (new Date(`${key}T00:00:00Z`).getUTCDay() + 6) % 7;
+  return shiftDate(key, -dow);
+}
+
+/** The `n` date keys ending at `end`, oldest first. */
+export function dateRange(n: number, end: string): string[] {
+  return Array.from({ length: n }, (_, i) => shiftDate(end, i - n + 1));
 }
 
 /** "Monday, 17 November" (UTC, since keys are local dates at UTC midnight). */

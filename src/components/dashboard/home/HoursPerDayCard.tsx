@@ -1,0 +1,138 @@
+"use client";
+
+import { useReducedMotion } from "motion/react";
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { BarChart3 } from "lucide-react";
+import { Card, CardAction, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
+import { formatDuration } from "@/lib/duration";
+import { dateRange, formatMaybe, formatShortDate } from "@/lib/tracker";
+import type { TrackerDaySummary } from "@/types/tracker";
+
+const DAYS = 14;
+
+const chartConfig = {
+  actual: { label: "Logged", color: "var(--brand)" },
+  available: { label: "Available", color: "var(--surface-3)" },
+} satisfies ChartConfig;
+
+/** Logged hours over the time you said you had, for the last two weeks. */
+export function HoursPerDayCard({
+  byDate,
+  today,
+  className,
+}: {
+  byDate: Map<string, TrackerDaySummary>;
+  today: string;
+  className?: string;
+}) {
+  const reduceMotion = useReducedMotion();
+  const data = dateRange(DAYS, today).map((date) => {
+    const day = byDate.get(date);
+    return {
+      date,
+      label: date === today ? "Today" : formatShortDate(date).split(" ").slice(1).join(" "),
+      actual: round1((day?.actualMinutes ?? 0) / 60),
+      available: round1((day?.availableMinutes ?? 0) / 60),
+      day,
+    };
+  });
+
+  return (
+    <Card className={className}>
+      <CardHeader>
+        <CardTitle>
+          <BarChart3 />
+          Hours per day
+        </CardTitle>
+        <CardAction className="gap-3 text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-brand" aria-hidden />
+            Logged
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-border-strong" aria-hidden />
+            Available
+          </span>
+        </CardAction>
+      </CardHeader>
+      <Well className="flex flex-1 flex-col px-2 pt-4 pb-1">
+        <ChartContainer config={chartConfig} className="aspect-auto min-h-60 w-full flex-1">
+          <BarChart data={data} margin={{ top: 4, right: 8, left: -12, bottom: 0 }} barGap={0}>
+            <CartesianGrid vertical={false} strokeDasharray="3 3" />
+            <XAxis
+              xAxisId="bg"
+              dataKey="label"
+              tickLine={false}
+              axisLine={false}
+              tickMargin={8}
+              fontSize={11}
+              interval="preserveStartEnd"
+            />
+            <XAxis xAxisId="fg" dataKey="label" hide />
+            <YAxis
+              tickLine={false}
+              axisLine={false}
+              allowDecimals={false}
+              fontSize={11}
+              width={40}
+              tickFormatter={(v: number) => `${v}h`}
+            />
+            <ChartTooltip
+              cursor={{ fill: "var(--surface-3)", radius: 6, opacity: 0.5 }}
+              content={({ active, payload }) => {
+                const row = payload?.[0]?.payload as (typeof data)[number] | undefined;
+                if (!active || !row) return null;
+                return (
+                  <div className="space-y-0.5 rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-raised">
+                    <div className="text-muted-foreground">{formatShortDate(row.date)}</div>
+                    {row.day ? (
+                      <>
+                        <div className="tabular font-medium text-foreground">
+                          {formatMaybe(row.day.actualMinutes, "0m")}
+                          {row.day.availableMinutes ? (
+                            <span className="font-normal text-muted-foreground">
+                              {" "}
+                              of {formatDuration(row.day.availableMinutes)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="tabular text-muted-foreground">
+                          {row.day.done}/{row.day.total} tasks done
+                        </div>
+                      </>
+                    ) : (
+                      <div className="text-muted-foreground">Not tracked</div>
+                    )}
+                  </div>
+                );
+              }}
+            />
+            <Bar
+              xAxisId="bg"
+              dataKey="available"
+              fill="var(--border)"
+              radius={[4, 4, 1, 1]}
+              maxBarSize={30}
+              isAnimationActive={!reduceMotion}
+            />
+            <Bar
+              xAxisId="fg"
+              dataKey="actual"
+              fill="var(--brand)"
+              radius={[4, 4, 1, 1]}
+              maxBarSize={30}
+              isAnimationActive={!reduceMotion}
+            />
+          </BarChart>
+        </ChartContainer>
+      </Well>
+      <CardFooter>
+        <span>Last {DAYS} days</span>
+        <span>Hover a bar for tasks done</span>
+      </CardFooter>
+    </Card>
+  );
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;

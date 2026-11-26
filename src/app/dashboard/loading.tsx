@@ -1,7 +1,7 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
 // Shown instantly while a dashboard page's server data loads.
-// Matches the home dashboard: header, 4 KPI cards, trend + consistency, skills grid.
+// Matches the home dashboard: header, 4 KPI cards, hours per day + heatmap, skills grid.
 export default function DashboardLoading() {
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:py-8" aria-busy="true" aria-label="Loading">

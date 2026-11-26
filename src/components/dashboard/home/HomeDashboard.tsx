@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { AlertCircle, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CalendarPlus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -9,18 +11,25 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AddSkillDialog } from "@/components/dashboard/skillcardComponents/add-skill-dialog";
 import { useDashboardInsights } from "@/hooks/useDashboardAnalytics";
 import { useSkillCards } from "@/hooks/useSkills";
+import { useTrackerHistory } from "@/hooks/useTracker";
 import { buildTakeaway } from "@/lib/insights";
-import { ConsistencyCard } from "./ConsistencyCard";
-import { KpiRow } from "./KpiRow";
+import { ActivityHeatmap } from "./ActivityHeatmap";
+import { HoursPerDayCard } from "./HoursPerDayCard";
 import { SkillsSection } from "./SkillsSection";
-import { TrendCard } from "./TrendCard";
+import { TrackerKpis } from "./TrackerKpis";
 
-export default function HomeDashboard({ firstName }: { firstName?: string }) {
+export default function HomeDashboard({ firstName, today }: { firstName?: string; today: string }) {
+  const router = useRouter();
   const [adding, setAdding] = useState(false);
   const skillsQuery = useSkillCards();
   const insightsQuery = useDashboardInsights();
+  const historyQuery = useTrackerHistory();
   const skills = skillsQuery.data ?? [];
   const insights = insightsQuery.data;
+  const history = historyQuery.data;
+  const byDate = useMemo(() => new Map((history ?? []).map((d) => [d.date, d])), [history]);
+  const openDay = (date: string) =>
+    router.push(date === today ? "/dashboard/tracker" : `/dashboard/tracker?date=${date}`);
 
   const categories = [...new Set(skills.map((s) => s.category))];
   const eyebrow = insights
@@ -46,27 +55,40 @@ export default function HomeDashboard({ firstName }: { firstName?: string }) {
         }
       />
 
-      {insightsQuery.isError ? (
+      {/* Tracker numbers: the daily plan is where time is entered. */}
+      {historyQuery.isError ? (
         <EmptyState
           compact
           icon={<AlertCircle />}
-          title="Couldn't load your insights"
+          title="Couldn't load your days"
           action={
-            <Button variant="outline" size="sm" onClick={() => insightsQuery.refetch()}>
+            <Button variant="outline" size="sm" onClick={() => historyQuery.refetch()}>
               Try again
             </Button>
           }
         />
-      ) : insights ? (
+      ) : !history ? (
+        <InsightsSkeleton />
+      ) : history.length === 0 ? (
+        <EmptyState
+          compact
+          icon={<CalendarPlus />}
+          title="Plan your first day"
+          description="Your hours, streaks and the 3-month heatmap fill in from the days you plan in Today."
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/tracker">Open Today</Link>
+            </Button>
+          }
+        />
+      ) : (
         <>
-          <KpiRow insights={insights} skills={skills} />
+          <TrackerKpis byDate={byDate} today={today} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-            <TrendCard insights={insights} />
-            <ConsistencyCard insights={insights} />
+            <HoursPerDayCard byDate={byDate} today={today} className="lg:col-span-3" />
+            <ActivityHeatmap byDate={byDate} today={today} onOpenDay={openDay} className="lg:col-span-2" />
           </div>
         </>
-      ) : (
-        <InsightsSkeleton />
       )}
 
       {skillsQuery.isError ? (

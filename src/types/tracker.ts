@@ -55,8 +55,8 @@ export interface TrackerDayData {
   carryIn: TrackerCarryIn | null;
 }
 
-/** Days shown in the History tab (and summarised by getTrackerHistory). */
-export const TRACKER_HISTORY_DAYS = 42;
+/** Days summarised by getTrackerHistory: 13 weeks (the Overview heatmap and History). */
+export const TRACKER_HISTORY_DAYS = 91;
 export const MAX_TASKS_PER_DAY = 100;
 export const MAX_TOMORROW_ITEMS = 50;
 
@@ -73,6 +73,8 @@ export interface TrackerDaySummary {
   actualWithEstimate: number;
   carriedOut: number;
   learned: string | null;
+  /** The first few task titles, in order. */
+  titles: string[];
 }
 
 export type TrackerTaskPatch = Partial<
