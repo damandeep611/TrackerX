@@ -14,6 +14,7 @@ import {
   logSandboxSession,
   setMilestoneLabel,
   setResourceStatus,
+  setSandboxIcon,
 } from "@/actions/sandboxActions";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
@@ -107,13 +108,36 @@ function bumpMinutes(qc: QueryClient, sandboxId: string, delta: number, date: st
 export function useCreateSandbox() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { name: string; targetHours: number }) =>
+    mutationFn: (input: { name: string; targetHours: number; icon?: string }) =>
       unwrap(createSandbox(input)).then((r) => r.sandbox),
     onSuccess: (sandbox) =>
       qc.setQueryData<List>(queryKeys.sandboxes.list(), (old) =>
         old ? { ...old, sandboxes: [sandbox, ...old.sandboxes] } : old
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.sandboxes.list() }),
+  });
+}
+
+export function useSetSandboxIcon(sandboxId: string) {
+  const qc = useQueryClient();
+  const overviewKey = queryKeys.sandboxes.overview(sandboxId);
+  return useMutation({
+    mutationFn: (icon: string) => unwrap(setSandboxIcon({ sandboxId, icon })),
+    onMutate: async (icon) => {
+      const snap = await snapshot(qc, [queryKeys.sandboxes.list(), overviewKey]);
+      qc.setQueryData<List>(queryKeys.sandboxes.list(), (old) =>
+        old && { ...old, sandboxes: old.sandboxes.map((s) => (s.id === sandboxId ? { ...s, icon } : s)) }
+      );
+      qc.setQueryData<SandboxOverview | null>(overviewKey, (old) =>
+        old ? { ...old, sandbox: { ...old.sandbox, icon } } : old
+      );
+      return { snap };
+    },
+    onError: (_e, _icon, ctx) => restore(qc, ctx?.snap),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: queryKeys.sandboxes.list() });
+      qc.invalidateQueries({ queryKey: overviewKey });
+    },
   });
 }
 

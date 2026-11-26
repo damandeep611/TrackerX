@@ -1,24 +1,39 @@
-# features-todo.md — TrackerX follow-ups
+# features-todo.md — open work
 
-Open items left after the refactor (P1–P9, see `refactor-claude.md`). Pick one at a time; each should end with `pnpm build` + `pnpm lint` passing and `CLAUDE.md` updated if structure changes.
+Pick one item at a time. ★ = suggested first. **[migration]** = schema change (owner runs `pnpm generate` + `pnpm migrate`).
 
-## 1. Rate limiting (audit SEC-08)
-Nothing is rate-limited today. Upstash (`@upstash/ratelimit` + `@upstash/redis`) was removed in P1 because it was never wired up; the env var names `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` are still in `.env.example`.
-- [ ] Decide the backend: Upstash Redis (works on Vercel serverless, needs an account + env vars) vs. a simple Postgres-backed counter (no new service, more DB writes).
-- [ ] **`fetchResourceMetadata`** (`src/actions/sandboxActions.ts`): the most important one. It fetches arbitrary URLs server-side (SSRF-safe via `lib/safe-fetch.ts`, but still outbound traffic per call). Suggested: ~20 requests / minute / user.
-- [ ] **Auth endpoints** (`/api/auth/[...all]`): Better Auth has a built-in `rateLimit` option in `lib/auth.ts`; enable it (needs a shared store such as the database or Redis on serverless, since in-memory limits don't survive across instances).
-- [ ] **Mutations** (create task / log time / log session / add resource): a generous per-user limit (e.g. 120 / minute) to stop scripted abuse without affecting normal use.
-- [ ] Return a clear error (`{ success: false, error: "Too many requests, try again in a minute" }`) so the existing toasts show it.
+## Product decisions (keep)
+- No timer: time is logged after the fact (quick chips, custom duration, "ended now").
+- One skill/sandbox time entry is max 3h, with a warning.
+- No Kanban (status list instead), no sandbox phases, no 80-hour goals.
+- Sandbox sessions are minutes + date (no start/end times).
 
-## 2. Tests
-There is no test suite. Start where a bug would hurt most: data isolation between users.
-- [ ] Pick a runner: Vitest (fast, TS-native) is the natural fit for a Next.js + TS app.
-- [ ] Decide the DB strategy: a separate Neon branch for tests (closest to prod), or PGlite / a local Postgres in Docker for offline runs.
-- [ ] **Ownership checks** (`src/lib/ownership.ts` + every Server Action): user B must not be able to read, update or delete user A's skills, tasks, time logs, sandboxes, sessions, milestones or resources, even with valid ids. Cover `getOwnedSkill`, `getOwnedTask`, `assertSandboxOwner`, `assertResourceOwner`, `deleteSandboxLog` (subquery scope), `setMilestoneLabel`.
-- [ ] **Input validation**: the 3h cap (`minutes` 1–180) in `createTimeLog` / `logSandboxSession`, `zLocalDate` (±2 days), `zHttpUrl`, `safeNext` (only `/dashboard…`, no `//` or `\`).
-- [ ] **Pure logic** (no DB, quick wins): `lib/insights.ts` (streaks, consistency, `projectEta`, takeaway sentences), `lib/milestones.ts` (`buildMarkers`, `markerStep`), `lib/duration.ts` (`parseDuration` formats).
-- [ ] Add a `pnpm test` script and run it in CI (GitHub Actions) on pushes to `main`.
+## 1. Tracker
+- [ ] ★ **Link a tracker task to a skill/sandbox** **[migration]**: its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.
+- [ ] ★ **Working past midnight**: a "my day ends at 4am" offset in `getUserToday()` and the client's today.
+- [ ] ★ **Time in the title**: `Fix auth bug 1h30` fills title + estimate (`parseTrackerDuration`, `AddTaskRow`).
+- [ ] ★ **Keyboard flow**: `N` focuses the add row; Tab between cells; Enter → next row; Space ticks done.
+- [ ] Repeating tasks ("every weekday") **[migration]**.
+- [ ] "Today" card on `/dashboard`: progress, tasks done, next task.
+- [ ] Estimate multiplier ("you take ~1.4× your estimates").
+- [ ] Overloaded-tomorrow note vs usual available hours.
+- [ ] Prompt for tasks carried over 3+ days.
+- [ ] Learning journal (all "one thing I learned"), weekly summary, copy day as Markdown.
 
-## 3. Tracker follow-ups (v1 shipped 2026-11-17)
-- [ ] Link a tracker task to a skill or sandbox so its actual time also counts there (agreed for later).
-- [ ] Smoke-test on the live DB: create a day, edit cells, reorder (drag + Alt+↑/↓), delete + Undo, End of day → open the next day → "Add to today", past day Edit, History tab.
+## 2. Rate limiting
+- [ ] Choose a store: Upstash Redis (env names still in `.env.example`) or a Postgres counter.
+- [ ] `fetchResourceMetadata` (~20/min/user), Better Auth `rateLimit` (needs a shared store), mutations (~120/min/user).
+- [ ] Return `{ success: false, error: "Too many requests…" }` so toasts show it.
+
+## 3. Tests (none yet)
+- [ ] Vitest + a test DB (Neon branch or PGlite).
+- [ ] Ownership: user B can't touch user A's data via any action (`lib/ownership.ts`, `deleteSandboxLog`, `setMilestoneLabel`, tracker owners).
+- [ ] Validation: 1–180 min caps, `zLocalDate`, `zHttpUrl`, `safeNext`.
+- [ ] Pure helpers: `insights`, `milestones`, `duration`, `tracker` (`parseTrackerDuration`, `summarizeDay`, `estimateDrift`).
+- [ ] `pnpm test` in GitHub Actions.
+
+## 4. Smoke test on the live site
+- [ ] Skill page: add task, status (click + S/X), log +15m / "1h 30m" / "4h" warning, Undo, delete, tags, Insights.
+- [ ] Sandbox: create, quick-log from card + panel (L), Undo, delete session, name a milestone, resources, delete sandbox.
+- [ ] Tracker: edit cells, reorder (drag + Alt+↑/↓), delete + Undo, end of day → next day "Add to today", History.
+- [ ] Sign-in: from landing, from `/sign-in?next=/dashboard/sandbox`, cancel at Google → error shown, sign-out keeps the theme.

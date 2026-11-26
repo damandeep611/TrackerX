@@ -24,6 +24,7 @@ export default async function SkillRoute({ params }: { params: Promise<{ slug: s
       description: skillCard.description,
       targetHours: skillCard.targetHours,
       skillColor: skillCard.skillColor,
+      icon: skillCard.icon,
     })
     .from(skillCard)
     .where(and(eq(skillCard.slug, slug), eq(skillCard.userId, userId)))

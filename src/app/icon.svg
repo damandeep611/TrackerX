@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .tile { fill: #111114; }
+    .edge { stroke: #FFFFFF; stroke-opacity: 0.1; }
+    .track { stroke: #FFFFFF; stroke-opacity: 0.14; }
+    .arc { stroke: #3B82F6; }
+    .hand { stroke: #FAFAFA; }
+    .pin { fill: #FAFAFA; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #F4F4F5; }
+      .edge { stroke: #000000; stroke-opacity: 0.06; }
+      .track { stroke: #000000; stroke-opacity: 0.12; }
+      .arc { stroke: #2563EB; }
+      .hand { stroke: #111114; }
+      .pin { fill: #111114; }
+    }
+  </style>
+  <rect class="tile" width="64" height="64" rx="15"/>
+  <rect class="edge" x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" fill="none" stroke-width="1.5"/>
+  <g fill="none" stroke-linecap="round">
+    <circle class="track" cx="32" cy="32" r="19" stroke-width="6"/>
+    <circle class="arc" cx="32" cy="32" r="19" stroke-width="6" pathLength="100" stroke-dasharray="70 100" transform="rotate(-90 32 32)"/>
+    <path class="hand" d="M32 32V20.5M32 32l7.5 4.5" stroke-width="4.5" stroke-linejoin="round"/>
+  </g>
+  <circle class="pin" cx="32" cy="32" r="3.25"/>
+</svg>

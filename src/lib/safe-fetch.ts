@@ -17,7 +17,7 @@ import net from "node:net";
 const MAX_BYTES = 1_000_000; // 1 MB is plenty for <head> metadata
 const TIMEOUT_MS = 8_000;
 const MAX_REDIRECTS = 3;
-const USER_AGENT = "TrackerXBot/1.0 (+link preview)";
+const USER_AGENT = "clockedenBot/1.0 (+link preview)";
 
 const blocked = new net.BlockList();
 for (const [prefix, bits] of [

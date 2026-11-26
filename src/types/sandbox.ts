@@ -11,6 +11,8 @@ export interface SandboxSummary {
   id: string;
   name: string;
   targetHours: number;
+  /** Key from lib/item-icons.ts; null = guess from the name. */
+  icon: string | null;
   createdAt: string; // ISO
   totalMinutes: number;
   /** Minutes logged in the last 7 days (today included). */
@@ -27,7 +29,7 @@ export interface SandboxMilestone {
 
 /** The detail page header: sandbox, trend/streak/pace insights and named milestones. */
 export interface SandboxOverview {
-  sandbox: { id: string; name: string; targetHours: number; createdAt: string };
+  sandbox: { id: string; name: string; targetHours: number; icon: string | null; createdAt: string };
   insights: SkillInsights;
   milestones: SandboxMilestone[];
 }

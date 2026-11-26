@@ -1,7 +1,8 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { ArrowUpRight, Box, Loader2 } from "lucide-react";
+import { ArrowUpRight, Loader2 } from "lucide-react";
+import { IconBadge } from "@/components/ui/icon-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, Well } from "@/components/ui/card";
 import { BarSparkline, SegmentedProgress } from "@/components/ui/metric";
@@ -39,9 +40,7 @@ export function SandboxCard({ sandbox, today }: { sandbox: SandboxSummary; today
       className="relative h-full overflow-hidden has-[[data-pending=true]]:border-border-strong has-[[data-pending=true]]:shadow-raised"
     >
       <div className="flex items-start gap-3 px-2.5 pt-2">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand" aria-hidden>
-          <Box className="size-4" />
-        </span>
+        <IconBadge icon={sandbox.icon} hints={[sandbox.name]} />
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-foreground">
             <Link

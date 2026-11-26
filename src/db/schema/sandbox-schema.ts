@@ -16,6 +16,8 @@ export const sandboxes = pgTable("sandboxes", {
     .references(() => user.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
   targetHours: integer("target_hours").notNull(),
+  // Key from lib/item-icons.ts; null = guess from the name.
+  icon: text("icon"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("sandboxes_user_idx").on(t.userId)]);
 

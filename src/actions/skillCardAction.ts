@@ -6,14 +6,21 @@ import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { requireUser } from "@/lib/require-user";
 import { parseInput, zId, zOptionalText, zText } from "@/lib/validation";
+import { ITEM_ICON_KEYS } from "@/lib/item-icons";
+
+const zColor = z.string().regex(/^#[0-9a-fA-F]{3,8}$/, "Invalid color");
+const zIcon = z.enum(ITEM_ICON_KEYS);
 
 const skillCardInput = z.object({
   skillName: zText(100),
   category: zText(60),
   targetHours: z.number().min(1).max(100_000),
-  skillColor: z.string().regex(/^#[0-9a-fA-F]{3,8}$/, "Invalid color"),
+  skillColor: zColor,
+  icon: zIcon.optional(),
   description: zOptionalText(1000),
 });
+
+const appearanceInput = z.object({ id: zId, skillColor: zColor, icon: zIcon });
 
 // Generate a slug that is unique among this user's skills.
 async function generateSlug(skillName: string, userId: string): Promise<string> {
@@ -75,6 +82,7 @@ export async function addSkillCard(data: {
   category: string;
   targetHours: number;
   skillColor: string;
+  icon?: string;
   description?: string;
 }) {
   const userId = await requireUser();
@@ -88,6 +96,7 @@ export async function addSkillCard(data: {
     targetHours: Math.floor(input.targetHours),
     currentHours: "0.00",
     skillColor: input.skillColor,
+    icon: input.icon ?? null,
     description: input.description,
     createdAt: new Date(),
     slug,
@@ -103,6 +112,19 @@ export async function deleteSkillCard(id: string) {
   await db
     .delete(skillCard)
     .where(and(eq(skillCard.id, id), eq(skillCard.userId, userId)));
+
+  return { success: true };
+}
+
+/** Change a skill's icon and color (the badge on its card and page). */
+export async function updateSkillAppearance(data: { id: string; skillColor: string; icon: string }) {
+  const userId = await requireUser();
+  const input = parseInput(appearanceInput, data);
+
+  await db
+    .update(skillCard)
+    .set({ skillColor: input.skillColor, icon: input.icon })
+    .where(and(eq(skillCard.id, input.id), eq(skillCard.userId, userId)));
 
   return { success: true };
 }

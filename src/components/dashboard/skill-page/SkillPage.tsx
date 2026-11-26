@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ChevronLeft, MoreHorizontal, Trash2 } from "lucide-react";
+import { AlertCircle, ChevronLeft, MoreHorizontal, Palette, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
@@ -28,7 +28,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSkillInsights, useSkillTasks } from "@/hooks/useSkillPage";
-import { useDeleteSkillCard } from "@/hooks/useSkills";
+import { useDeleteSkillCard, useUpdateSkillAppearance } from "@/hooks/useSkills";
+import { IconBadge } from "@/components/ui/icon-badge";
+import { isItemIconKey, type ItemIconKey } from "@/lib/item-icons";
+import { AppearanceDialog } from "../IconPicker";
 import {
   buildSkillTakeaway,
   formatDay,
@@ -37,7 +40,6 @@ import {
   formatHours,
   type SkillInsights,
 } from "@/lib/insights";
-import { tint } from "@/lib/skill-colors";
 import { QuickAddTask } from "./QuickAddTask";
 import { SkillInsightsTab } from "./SkillInsightsTab";
 import { TaskList } from "./TaskList";
@@ -50,6 +52,7 @@ export type SkillMeta = {
   description: string | null;
   targetHours: number;
   skillColor: string;
+  icon: string | null;
 };
 
 /** Skill page: log work on tasks (Work) and see how it's going (Insights). */
@@ -75,11 +78,7 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
           }
           title={
             <span className="flex items-center gap-2.5">
-              <span
-                className="size-3 shrink-0 rounded-full"
-                style={{ background: skill.skillColor, boxShadow: `0 0 0 4px ${tint(skill.skillColor, 18)}` }}
-                aria-hidden
-              />
+              <IconBadge icon={skill.icon} hints={[skill.skillName, skill.category]} color={skill.skillColor} />
               <span className="truncate">{skill.skillName}</span>
             </span>
           }
@@ -186,7 +185,20 @@ function ProgressCard({ skill, insights }: { skill: SkillMeta; insights: SkillIn
 function SkillMenu({ skill }: { skill: SkillMeta }) {
   const router = useRouter();
   const deleteSkill = useDeleteSkillCard();
+  const updateAppearance = useUpdateSkillAppearance();
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const currentIcon: ItemIconKey = isItemIconKey(skill.icon) ? skill.icon : "target";
+
+  const onSaveAppearance = async ({ icon, color }: { icon: ItemIconKey; color?: string }) => {
+    try {
+      await updateAppearance.mutateAsync({ id: skill.id, icon, skillColor: color ?? skill.skillColor });
+      router.refresh();
+    } catch {
+      toast.error("Couldn't save. Please try again.");
+      throw new Error("save failed");
+    }
+  };
 
   const onDelete = async () => {
     try {
@@ -207,13 +219,27 @@ function SkillMenu({ skill }: { skill: SkillMeta }) {
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem onSelect={() => setEditing(true)}>
+            <Palette />
+            Icon &amp; color
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
             <Trash2 />
             Delete skill
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {editing && (
+        <AppearanceDialog
+          onOpenChange={setEditing}
+          title={`${skill.skillName}: icon & color`}
+          initialIcon={currentIcon}
+          initialColor={skill.skillColor}
+          onSave={onSaveAppearance}
+        />
+      )}
 
       <Dialog open={confirm} onOpenChange={(o) => !deleteSkill.isPending && setConfirm(o)}>
         <DialogContent className="max-w-sm">

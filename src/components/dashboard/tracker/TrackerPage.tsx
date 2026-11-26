@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -8,22 +8,28 @@ import { useTrackerActions, useTrackerDay, useTrackerHistory } from "@/hooks/use
 import { TrackerSkeleton } from "./TrackerSkeleton";
 import { TrackerView, type TrackerTab } from "./TrackerView";
 
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * /dashboard/tracker on React Query. The open day and tab live in the URL
- * (`?date=`, `?tab=history`) through history.replaceState, so switching days
- * doesn't re-render the server page.
+ * (`?date=`, `?tab=history`): changed here through history.replaceState (no
+ * server re-render) and read back with useSearchParams, so the sidebar's
+ * Today / History links work from anywhere, this page included.
  */
 export function TrackerPage({
   today,
-  initialDate,
-  initialTab,
+  focusAdd,
 }: {
   today: string;
-  initialDate: string;
-  initialTab: TrackerTab;
+  /** Opened from the sidebar's "Add a task" (?add=1): focus the new-task field. */
+  focusAdd?: boolean;
 }) {
-  const [date, setDate] = useState(initialDate);
-  const [tab, setTab] = useState<TrackerTab>(initialTab);
+  const params = useSearchParams();
+  const rawDate = params.get("date");
+  // Any valid past date; the future (or junk) falls back to today. Same rule as the server page.
+  const date =
+    rawDate && DATE_RE.test(rawDate) && rawDate <= today && rawDate >= "2020-01-01" ? rawDate : today;
+  const tab: TrackerTab = params.get("tab") === "history" ? "history" : "day";
   const dayQuery = useTrackerDay(date);
   const historyQuery = useTrackerHistory(tab === "history");
   const actions = useTrackerActions(date);
@@ -32,6 +38,7 @@ export function TrackerPage({
     const params = new URLSearchParams();
     if (nextDate !== today) params.set("date", nextDate);
     if (nextTab === "history") params.set("tab", "history");
+    // ?add=1 is one-shot; dropped on the first change.
     const qs = params.toString();
     window.history.replaceState(null, "", qs ? `?${qs}` : window.location.pathname);
   };
@@ -65,15 +72,10 @@ export function TrackerPage({
       loading={dayQuery.isPlaceholderData}
       historyLoading={tab === "history" && !historyQuery.data}
       actions={actions}
+      autoFocusAdd={focusAdd}
       tab={tab}
-      onTab={(t) => {
-        setTab(t);
-        syncUrl(date, t);
-      }}
-      onNavigate={(d) => {
-        setDate(d);
-        syncUrl(d, tab);
-      }}
+      onTab={(t) => syncUrl(date, t)}
+      onNavigate={(d) => syncUrl(d, tab)}
     />
   );
 }

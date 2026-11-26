@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Box, ChevronLeft, Gauge, MoreHorizontal, Timer, Trash2 } from "lucide-react";
+import { AlertCircle, Box, ChevronLeft, Gauge, MoreHorizontal, Palette, Timer, Trash2 } from "lucide-react";
+import { IconBadge } from "@/components/ui/icon-badge";
+import { isItemIconKey } from "@/lib/item-icons";
+import { AppearanceDialog } from "../IconPicker";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import {
@@ -16,7 +19,8 @@ import { PageHeader, PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSandboxLogs, useSandboxOverview, useSandboxResources } from "@/hooks/useSandbox";
+import { useSandboxLogs, useSandboxOverview, useSandboxResources, useSetSandboxIcon } from "@/hooks/useSandbox";
+import { toast } from "react-hot-toast";
 import {
   buildSkillTakeaway,
   formatDay,
@@ -120,7 +124,12 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
               Sandboxes
             </Link>
           }
-          title={sandbox.name}
+          title={
+            <span className="flex items-center gap-3">
+              <IconBadge icon={sandbox.icon} hints={[sandbox.name]} />
+              <span className="truncate">{sandbox.name}</span>
+            </span>
+          }
           description={buildSkillTakeaway(
             insights,
             sandbox.targetHours,
@@ -235,8 +244,10 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
   );
 }
 
-function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string } }) {
+function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string; icon: string | null } }) {
   const [confirm, setConfirm] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const setIcon = useSetSandboxIcon(sandbox.id);
   return (
     <>
       <DropdownMenu>
@@ -246,12 +257,31 @@ function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string } }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem onSelect={() => setEditing(true)}>
+            <Palette />
+            Change icon
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
             <Trash2 />
             Delete sandbox
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {editing && (
+        <AppearanceDialog
+          onOpenChange={setEditing}
+          title={`${sandbox.name}: icon`}
+          initialIcon={isItemIconKey(sandbox.icon) ? sandbox.icon : "terminal"}
+          onSave={async ({ icon }) => {
+            try {
+              await setIcon.mutateAsync(icon);
+            } catch (e) {
+              toast.error(e instanceof Error && e.message ? e.message : "Couldn't save the icon");
+              throw e;
+            }
+          }}
+        />
+      )}
       <DeleteSandboxDialog
         sandbox={sandbox}
         open={confirm}

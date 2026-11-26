@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * TrackerX design tokens
+ * clockeden design tokens
  * ---------------------------------------------------------------------------
  * Calm neutral surfaces, stacked as "panel inside panel":
  *   background (canvas) → card (panel) → surface-2 (inner well) → surface-3 (raised/hover)

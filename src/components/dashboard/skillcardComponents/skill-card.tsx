@@ -7,7 +7,7 @@ import { Card, Well } from "@/components/ui/card";
 import { BarSparkline, SegmentedProgress } from "@/components/ui/metric";
 import { cn } from "@/lib/utils";
 import { daysBetween, formatHours, splitHours, type SkillActivity } from "@/lib/insights";
-import { tint } from "@/lib/skill-colors";
+import { IconBadge } from "@/components/ui/icon-badge";
 import type { SkillListItem } from "@/hooks/useSkills";
 
 export type SkillStatus = "active" | "idle" | "new" | "done";
@@ -92,13 +92,7 @@ function SkillCardBody({
       />
 
       <div className="flex items-start gap-3 px-2.5 pt-2">
-        <span
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-semibold"
-          style={{ background: tint(color), color }}
-          aria-hidden
-        >
-          {skill.skillName.trim().charAt(0).toUpperCase() || "?"}
-        </span>
+        <IconBadge icon={skill.icon} hints={[skill.skillName, skill.category]} color={color} />
         <div className="min-w-0 flex-1">
           <h3 className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
             <span className="truncate">{skill.skillName}</span>

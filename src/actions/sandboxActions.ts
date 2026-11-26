@@ -20,6 +20,7 @@ import {
   zText,
 } from "@/lib/validation";
 import { MAX_ENTRY_MINUTES } from "@/types/skillDashboardTypes";
+import { ITEM_ICON_KEYS } from "@/lib/item-icons";
 import {
   MILESTONE_STEP_HOURS,
   RESOURCE_TYPES,
@@ -54,9 +55,12 @@ const startOf = (key: string) => new Date(`${key}T00:00:00.000Z`);
 /* Sandboxes                                                                  */
 /* -------------------------------------------------------------------------- */
 
+const zIcon = z.enum(ITEM_ICON_KEYS);
+
 const sandboxInput = z.object({
   name: zText(120),
   targetHours: z.number().int().min(1).max(100_000),
+  icon: zIcon.optional(),
 });
 
 /** Every sandbox of the user with total time and 14 days of activity (2 grouped queries). */
@@ -70,6 +74,7 @@ export async function getSandboxes(): Promise<{ today: string; sandboxes: Sandbo
         id: sandboxes.id,
         name: sandboxes.name,
         targetHours: sandboxes.targetHours,
+        icon: sandboxes.icon,
         createdAt: sandboxes.createdAt,
         totalMinutes: minutesSum,
         lastLogged: lastDay,
@@ -105,6 +110,7 @@ export async function getSandboxes(): Promise<{ today: string; sandboxes: Sandbo
 export async function createSandbox(data: {
   name: string;
   targetHours: number;
+  icon?: string;
 }): Promise<Result<{ sandbox: SandboxSummary }>> {
   const userId = await requireUser();
   const input = tryParseInput(sandboxInput, data);
@@ -112,7 +118,7 @@ export async function createSandbox(data: {
 
   const [row] = await db
     .insert(sandboxes)
-    .values({ name: input.name, targetHours: input.targetHours, userId })
+    .values({ name: input.name, targetHours: input.targetHours, icon: input.icon ?? null, userId })
     .returning();
 
   return {
@@ -121,6 +127,7 @@ export async function createSandbox(data: {
       id: row.id,
       name: row.name,
       targetHours: row.targetHours,
+      icon: row.icon,
       createdAt: row.createdAt.toISOString(),
       totalMinutes: 0,
       minutes7d: 0,
@@ -143,6 +150,19 @@ export async function deleteSandbox(sandboxId: string): Promise<Result> {
   return deleted ? { success: true } : fail("Sandbox not found");
 }
 
+export async function setSandboxIcon(data: { sandboxId: string; icon: string }): Promise<Result> {
+  const userId = await requireUser();
+  const input = tryParseInput(z.object({ sandboxId: zId, icon: zIcon }), data);
+  if (!input) return fail("Pick one of the icons");
+
+  const [row] = await db
+    .update(sandboxes)
+    .set({ icon: input.icon })
+    .where(and(eq(sandboxes.id, input.sandboxId), eq(sandboxes.userId, userId)))
+    .returning({ id: sandboxes.id });
+  return row ? { success: true } : fail("Sandbox not found");
+}
+
 /**
  * The detail page header: the sandbox, its trend/streak/pace insights and its
  * named milestones. Null when it doesn't exist or isn't the user's.
@@ -157,6 +177,7 @@ export async function getSandboxOverview(sandboxId: string): Promise<SandboxOver
       id: sandboxes.id,
       name: sandboxes.name,
       targetHours: sandboxes.targetHours,
+      icon: sandboxes.icon,
       createdAt: sandboxes.createdAt,
     })
     .from(sandboxes)

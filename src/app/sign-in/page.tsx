@@ -49,9 +49,9 @@ export default async function SignInPage({
       <main className="flex flex-1 items-center justify-center py-10">
         <Card className="w-full max-w-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-500">
           <Well className="flex flex-col items-center gap-5 px-6 py-8 text-center">
-            <BrandMark className="size-10 rounded-xl [&_svg]:size-5" />
+            <BrandMark className="size-10" />
             <div className="space-y-1.5">
-              <h1 className="text-xl font-semibold tracking-tight">Sign in to BuildxSkill</h1>
+              <h1 className="text-xl font-semibold tracking-tight">Sign in to clockeden</h1>
               <p className="text-sm text-muted-foreground">
                 Log the hours you put into your skills and deep-work projects, and see your real pace.
               </p>

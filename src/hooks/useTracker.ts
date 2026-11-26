@@ -18,6 +18,8 @@ import {
   updateTrackerTask,
 } from "@/actions/trackerActions";
 import { undoToast } from "@/components/ui/undo-toast";
+import { useHydrated } from "@/hooks/useHydrated";
+import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   TomorrowItem,
@@ -51,6 +53,23 @@ export function useTrackerDay(date: string) {
     queryFn: () => getTrackerDay(date),
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * Today's unfinished tasks, for the sidebar badge. Waits for hydration so the
+ * date is the browser's (the server doesn't know the local day); shares the
+ * day's cache with the tracker page, so ticking a task updates it.
+ */
+export function useTodayOpenTasks(): number | null {
+  const hydrated = useHydrated();
+  const date = hydrated ? localDateKey() : "";
+  const { data } = useQuery({
+    queryKey: queryKeys.tracker.day(date),
+    queryFn: () => getTrackerDay(date),
+    enabled: hydrated,
+    staleTime: 60_000,
+  });
+  return data ? data.day.tasks.filter((t) => !t.done).length : null;
 }
 
 export function useTrackerHistory(enabled = true) {

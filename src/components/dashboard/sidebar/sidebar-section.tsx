@@ -1,19 +1,23 @@
 import { ReactNode } from "react";
-import { cn } from "@/lib/utils";
 
 interface SidebarSectionProps {
   title: string;
   children: ReactNode;
   isCollapsed?: boolean;
+  /** e.g. a "+" button next to the title. */
+  action?: ReactNode;
 }
 
-export default function SidebarSection({ title, children, isCollapsed }: SidebarSectionProps) {
+export default function SidebarSection({ title, children, isCollapsed, action }: SidebarSectionProps) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-0.5">
       {isCollapsed ? (
-        <div className="mx-auto my-2 h-px w-6 bg-sidebar-border" aria-hidden />
+        <div className="mx-auto my-3 h-px w-6 bg-sidebar-border" aria-hidden />
       ) : (
-        <h3 className={cn("px-2.5 pt-3 pb-1 text-[11px] font-medium text-subtle-foreground")}>{title}</h3>
+        <div className="flex items-center justify-between px-2.5 pt-5 pb-1">
+          <h3 className="text-[11px] font-medium text-subtle-foreground">{title}</h3>
+          {action}
+        </div>
       )}
       <nav aria-label={title} className="space-y-0.5">
         {children}

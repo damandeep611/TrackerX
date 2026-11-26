@@ -17,6 +17,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCreateSandbox, useDeleteSandbox } from "@/hooks/useSandbox";
+import { IconBadge } from "@/components/ui/icon-badge";
+import type { ItemIconKey } from "@/lib/item-icons";
+import { IconPicker } from "../IconPicker";
 
 const TARGET_PRESETS = [40, 80, 120, 200];
 
@@ -32,6 +35,7 @@ export function CreateSandboxDialog({
   const create = useCreateSandbox();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("80");
+  const [icon, setIcon] = useState<ItemIconKey>("terminal");
 
   const hours = Number(target);
   const valid = name.trim() !== "" && Number.isInteger(hours) && hours >= 1 && hours <= 100_000;
@@ -42,6 +46,7 @@ export function CreateSandboxDialog({
     if (!next) {
       setName("");
       setTarget("80");
+      setIcon("terminal");
     }
   };
 
@@ -49,10 +54,11 @@ export function CreateSandboxDialog({
     e.preventDefault();
     if (!valid) return;
     try {
-      const sandbox = await create.mutateAsync({ name: name.trim(), targetHours: hours });
+      const sandbox = await create.mutateAsync({ name: name.trim(), targetHours: hours, icon });
       onOpenChange(false);
       setName("");
       setTarget("80");
+      setIcon("terminal");
       router.push(`/dashboard/sandbox/${sandbox.id}`);
     } catch (err) {
       toast.error(err instanceof Error && err.message ? err.message : "Couldn't create the sandbox");
@@ -62,11 +68,14 @@ export function CreateSandboxDialog({
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New sandbox</DialogTitle>
-          <DialogDescription>
-            A deep-work project with an hour target. You&apos;ll get a milestone every 20 hours.
-          </DialogDescription>
+        <DialogHeader className="flex-row items-center gap-3 text-left">
+          <IconBadge icon={icon} size="lg" />
+          <div className="grid gap-1">
+            <DialogTitle>New sandbox</DialogTitle>
+            <DialogDescription>
+              A deep-work project with an hour target. You&apos;ll get a milestone every 20 hours.
+            </DialogDescription>
+          </div>
         </DialogHeader>
         <form onSubmit={submit} className="grid gap-5">
           <div className="grid gap-2">
@@ -108,6 +117,7 @@ export function CreateSandboxDialog({
                 : "Targets under 20h have no milestones."}
             </p>
           </div>
+          <IconPicker value={icon} onChange={setIcon} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => close(false)} disabled={create.isPending}>
               Cancel

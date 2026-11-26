@@ -32,9 +32,9 @@ import { cn } from "@/lib/utils";
 import type { TrackerDayActions, TrackerTask } from "@/types/tracker";
 import { DurationField, InlineText } from "./fields";
 
-/** Desktop columns: # / grip · check · task · estimate · actual · menu. */
+/** Desktop columns: # / grip · check · task · est / actual · menu. */
 const GRID =
-  "sm:grid sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_5rem_5rem_1.75rem] sm:items-start sm:gap-x-1.5";
+  "sm:grid sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_1.75rem] sm:items-start sm:gap-x-1.5";
 
 /**
  * The day's tasks, in your order. Edit any cell in place, drag the number
@@ -45,10 +45,13 @@ export function TaskTable({
   tasks,
   readOnly,
   actions,
+  autoFocusAdd,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
   actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks">;
+  /** Focus "Add a task" on mount (the sidebar's N shortcut). */
+  autoFocusAdd?: boolean;
 }) {
   const done = tasks.filter((t) => t.done).length;
 
@@ -87,8 +90,7 @@ export function TaskTable({
             <span className="text-center">#</span>
             <span />
             <span>Task</span>
-            <span className="pr-1.5 text-right">Estimate</span>
-            <span className="pr-1.5 text-right">Actual</span>
+            <span className="tabular pr-1.5 text-right">est / actual</span>
             <span />
           </div>
         )}
@@ -116,7 +118,7 @@ export function TaskTable({
           </AnimatePresence>
         </Reorder.Group>
 
-        {!readOnly && <AddTaskRow onAdd={actions.addTask} first={tasks.length === 0} />}
+        {!readOnly && <AddTaskRow onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />}
         {readOnly && tasks.length === 0 && (
           <p className="px-3 py-6 text-center text-sm text-muted-foreground">No tasks were planned this day.</p>
         )}
@@ -267,37 +269,40 @@ function TaskRow({
           />
         </motion.div>
 
-        {/* Times: right-aligned columns on desktop, a labelled line on phones. */}
-        <div className="flex w-full items-center gap-1 pl-[1.625rem] text-xs text-subtle-foreground sm:contents">
-          <span className="sm:hidden">Est.</span>
-          <DurationField
-            value={task.estimateMinutes}
-            onCommit={(m) => onUpdate({ estimateMinutes: m })}
-            readOnly={readOnly}
-            aria-label={`Estimate for ${task.title}`}
-            className={cn("mt-0.5 text-muted-foreground max-sm:w-16 max-sm:text-left", task.done && "opacity-60")}
-          />
-          <span className="ml-2 sm:hidden">Actual</span>
-          <div className="mt-0.5 flex flex-col items-start sm:items-end">
+        {/* Times: "est / actual" in one column; under the title on phones. */}
+        <div
+          className={cn(
+            "flex w-full items-center gap-0.5 pl-[1.625rem] sm:w-auto sm:flex-col sm:items-end sm:gap-0 sm:pl-0",
+            task.done && "opacity-60"
+          )}
+        >
+          <div className="tabular flex items-center justify-end text-[13px]">
+            <DurationField
+              value={task.estimateMinutes}
+              onCommit={(m) => onUpdate({ estimateMinutes: m })}
+              readOnly={readOnly}
+              placeholder="est"
+              aria-label={`Estimate for ${task.title}`}
+              className="w-[4.25rem] text-muted-foreground max-sm:text-left"
+            />
+            <span className="px-0.5 text-subtle-foreground" aria-hidden>
+              /
+            </span>
             <DurationField
               value={task.actualMinutes}
               onCommit={(m) => onUpdate({ actualMinutes: m })}
               readOnly={readOnly}
-              placeholder={readOnly ? "—" : "Add"}
+              placeholder={readOnly ? "—" : "add"}
               aria-label={`Actual time for ${task.title}`}
-              className={cn(
-                "max-sm:w-16 max-sm:text-left",
-                task.actualMinutes ? "font-medium" : "",
-                task.done && "opacity-60"
-              )}
+              className={cn("w-[4.25rem] text-left", task.actualMinutes ? "font-medium" : "")}
             />
-            {over !== 0 && (
-              <span className="tabular px-1.5 text-[11px] text-subtle-foreground sm:pl-0" title="Compared with the estimate">
-                {over > 0 ? "+" : "−"}
-                {formatDuration(Math.abs(over))}
-              </span>
-            )}
           </div>
+          {over !== 0 && (
+            <span className="tabular px-1.5 text-[11px] text-subtle-foreground" title="Compared with the estimate">
+              {over > 0 ? "+" : "−"}
+              {formatDuration(Math.abs(over))}
+            </span>
+          )}
         </div>
 
         {!readOnly && (
@@ -415,12 +420,16 @@ function RowMenu({
 }
 
 /** Last row: type a task, Tab to the estimate, Enter adds it and you keep typing. */
+export const ADD_TASK_INPUT_ID = "tracker-add-task";
+
 function AddTaskRow({
   onAdd,
   first,
+  autoFocus,
 }: {
   onAdd: TrackerDayActions["addTask"];
   first: boolean;
+  autoFocus?: boolean;
 }) {
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
@@ -459,6 +468,8 @@ function AddTaskRow({
       <Plus className="size-4 shrink-0 text-subtle-foreground sm:hidden" aria-hidden />
       <input
         ref={titleRef}
+        id={ADD_TASK_INPUT_ID}
+        autoFocus={autoFocus}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setTitle("")}
@@ -475,11 +486,10 @@ function AddTaskRow({
           setEstimate(m);
         }}
         onEnter={submit}
-        placeholder="Est."
+        placeholder="est"
         aria-label="Estimate for the new task"
-        className="w-16 text-muted-foreground sm:w-[4.75rem]"
+        className="w-16 text-muted-foreground sm:w-[4.25rem] sm:mr-[5.1rem] sm:justify-self-end"
       />
-      <span className="hidden sm:block" />
       <Button
         type="submit"
         size="icon-xs"

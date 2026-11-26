@@ -24,6 +24,8 @@ export const skillCard = pgTable("skillcard", {
     .default("0.00")
     .notNull(),
   skillColor: text("skill-color").notNull(),
+  // Key from lib/item-icons.ts; null = guess from name/category.
+  icon: text("icon"),
   // Unique per user (see skillcard_user_slug_uq), not globally.
   slug: text("slug").notNull(),
   description: text("description"),

@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "BuildxSkill", template: "%s · BuildxSkill" },
+  title: { default: "clockeden", template: "%s · clockeden" },
   description:
     "Track the hours you put into the skills you're building, run deep-work projects with a milestone every 20 hours, and get an honest read on your pace.",
 };

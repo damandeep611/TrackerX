@@ -13,7 +13,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export default async function TrackerRoute({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; tab?: string }>;
+  searchParams: Promise<{ date?: string; tab?: string; add?: string }>;
 }) {
   // Outside prefetchQuery: keeps the route dynamic and fails fast when signed out.
   await requirePageUser("/dashboard/tracker");
@@ -37,7 +37,7 @@ export default async function TrackerRoute({
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
-      <TrackerPage today={today} initialDate={date} initialTab={tab} />
+      <TrackerPage today={today} focusAdd={params.add === "1" && date === today} />
     </HydrationBoundary>
   );
 }

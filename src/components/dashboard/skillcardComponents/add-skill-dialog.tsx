@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,8 +16,10 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Chip } from "@/components/ui/chip";
 import { Label } from "@/components/ui/label";
 import { useAddSkillCard } from "@/hooks/useSkills";
-import { cn } from "@/lib/utils";
-import { DEFAULT_SKILL_COLOR, SKILL_COLORS } from "@/lib/skill-colors";
+import { IconBadge } from "@/components/ui/icon-badge";
+import { DEFAULT_SKILL_COLOR } from "@/lib/skill-colors";
+import type { ItemIconKey } from "@/lib/item-icons";
+import { ColorPicker, IconPicker } from "../IconPicker";
 
 const TARGET_PRESETS = [20, 50, 100, 500];
 
@@ -26,6 +28,7 @@ const EMPTY = {
   category: "",
   targetHours: "50",
   skillColor: DEFAULT_SKILL_COLOR as string,
+  icon: "target" as ItemIconKey,
   description: "",
 };
 
@@ -66,6 +69,7 @@ export function AddSkillDialog({
         category: form.category.trim(),
         targetHours: Math.floor(target),
         skillColor: form.skillColor,
+        icon: form.icon,
         description: form.description.trim() || undefined,
       });
       toast.success(`${form.skillName.trim()} added`);
@@ -81,9 +85,12 @@ export function AddSkillDialog({
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent>
-        <DialogHeader>
-          <DialogTitle>New skill</DialogTitle>
-          <DialogDescription>Pick something to get better at and set a target.</DialogDescription>
+        <DialogHeader className="flex-row items-center gap-3 text-left">
+          <IconBadge icon={form.icon} color={form.skillColor} size="lg" />
+          <div className="grid gap-1">
+            <DialogTitle>New skill</DialogTitle>
+            <DialogDescription>Pick something to get better at and set a target.</DialogDescription>
+          </div>
         </DialogHeader>
 
         <form onSubmit={submit} className="grid gap-5">
@@ -143,30 +150,8 @@ export function AddSkillDialog({
             </div>
           </div>
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-2 text-sm font-medium">Color</legend>
-            <div className="flex flex-wrap gap-2">
-              {SKILL_COLORS.map((c) => {
-                const selected = form.skillColor === c.value;
-                return (
-                  <button
-                    key={c.value}
-                    type="button"
-                    aria-label={c.name}
-                    aria-pressed={selected}
-                    onClick={() => set("skillColor", c.value)}
-                    className={cn(
-                      "flex size-7 items-center justify-center rounded-full ring-offset-2 ring-offset-popover transition-shadow outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-                      selected && "ring-2 ring-foreground/60"
-                    )}
-                    style={{ background: c.value }}
-                  >
-                    {selected && <Check className="size-3.5 text-white" aria-hidden />}
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+          <IconPicker value={form.icon} onChange={(icon) => set("icon", icon)} color={form.skillColor} />
+          <ColorPicker value={form.skillColor} onChange={(c) => set("skillColor", c)} />
 
           <div className="grid gap-2">
             <Label htmlFor="skill-description">

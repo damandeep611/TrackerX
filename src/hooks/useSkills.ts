@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { addSkillCard, deleteSkillCard, getSkillCard } from "@/actions/skillCardAction";
+import { addSkillCard, deleteSkillCard, getSkillCard, updateSkillAppearance } from "@/actions/skillCardAction";
 import { queryKeys } from "@/lib/query-keys";
 
 export type SkillListItem = Awaited<ReturnType<typeof getSkillCard>>[number];
@@ -44,5 +44,25 @@ export function useDeleteSkillCard() {
       queryClient.invalidateQueries({ queryKey: queryKeys.skills.list() });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     },
+  });
+}
+
+/** Icon + color. Optimistic on the list; the skill page refreshes its server props. */
+export function useUpdateSkillAppearance() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: updateSkillAppearance,
+    onMutate: async (input: { id: string; skillColor: string; icon: string }) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.skills.list() });
+      const previous = queryClient.getQueryData<SkillListItem[]>(queryKeys.skills.list());
+      queryClient.setQueryData<SkillListItem[]>(queryKeys.skills.list(), (old) =>
+        old?.map((s) => (s.id === input.id ? { ...s, skillColor: input.skillColor, icon: input.icon } : s))
+      );
+      return { previous };
+    },
+    onError: (_err, _input, ctx) => {
+      if (ctx?.previous) queryClient.setQueryData(queryKeys.skills.list(), ctx.previous);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.skills.list() }),
   });
 }

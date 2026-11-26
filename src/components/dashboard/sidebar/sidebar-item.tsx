@@ -4,10 +4,14 @@ import Link from "next/link";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { NavItem } from "./nav-config";
 
 interface SidebarItemProps {
-  item: NavItem;
+  href: string;
+  title: string;
+  /** An icon element, or a colored dot for skills. */
+  leading: React.ReactNode;
+  /** Small text on the right ("3 left", "42h"). Hidden when collapsed. */
+  trailing?: React.ReactNode;
   isActive: boolean;
   isCollapsed?: boolean;
   /** Distinguishes the shared active-indicator animation per sidebar instance. */
@@ -16,24 +20,26 @@ interface SidebarItemProps {
 }
 
 export default function SidebarItem({
-  item,
+  href,
+  title,
+  leading,
+  trailing,
   isActive,
   isCollapsed = false,
   layoutGroup = "sidebar",
   onNavigate,
 }: SidebarItemProps) {
-  const Icon = item.icon;
-
   const link = (
     <Link
-      href={item.href}
+      href={href}
       onClick={onNavigate}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13px] font-medium outline-none transition-colors duration-150",
+        "group relative flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-[13px] outline-none transition-colors duration-150",
         "focus-visible:ring-[3px] focus-visible:ring-ring",
+        "[&_svg]:size-4 [&_svg]:shrink-0",
         isActive
-          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          ? "font-medium text-sidebar-accent-foreground"
           : "text-sidebar-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
         isCollapsed && "justify-center px-0"
       )}
@@ -42,18 +48,19 @@ export default function SidebarItem({
         <motion.span
           layoutId={`${layoutGroup}-active`}
           aria-hidden
-          className="absolute top-1/2 -left-2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-brand"
+          className="absolute inset-0 rounded-lg bg-sidebar-accent"
           transition={{ type: "spring", stiffness: 500, damping: 40 }}
         />
       )}
-      <Icon
-        className={cn(
-          "size-[17px] shrink-0 transition-colors",
-          isActive ? "text-brand" : "text-sidebar-foreground group-hover:text-sidebar-accent-foreground"
-        )}
-        strokeWidth={1.9}
-      />
-      {!isCollapsed && <span className="truncate">{item.title}</span>}
+      <span className="relative flex shrink-0 items-center justify-center">{leading}</span>
+      {!isCollapsed && (
+        <>
+          <span className="relative min-w-0 flex-1 truncate">{title}</span>
+          {trailing !== undefined && trailing !== null && (
+            <span className="tabular relative shrink-0 text-xs text-subtle-foreground">{trailing}</span>
+          )}
+        </>
+      )}
     </Link>
   );
 
@@ -62,7 +69,7 @@ export default function SidebarItem({
   return (
     <Tooltip>
       <TooltipTrigger asChild>{link}</TooltipTrigger>
-      <TooltipContent side="right">{item.title}</TooltipContent>
+      <TooltipContent side="right">{title}</TooltipContent>
     </Tooltip>
   );
 }
