@@ -33,19 +33,6 @@ export const sandboxLogs = pgTable("sandbox_logs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("sandbox_logs_sandbox_date_idx").on(t.sandboxId, t.loggedDate)]);
 
-export const sandboxResources = pgTable("sandbox_resources", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  sandboxId: uuid("sandbox_id")
-    .notNull()
-    .references(() => sandboxes.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  url: text("url").notNull(),
-  thumbnailUrl: text("thumbnail_url"),
-  resourceType: text("resource_type").notNull(), // 'video', 'article', 'repo', 'documentation'
-  status: text("status").default("unread").notNull(), // 'unread', 'read'
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [index("sandbox_resources_sandbox_idx").on(t.sandboxId)]);
-
 /** Named 20h markers on the dial. Unnamed markers are derived, not stored. */
 export const sandboxMilestones = pgTable("sandbox_milestones", {
   id: uuid("id").primaryKey().defaultRandom(),

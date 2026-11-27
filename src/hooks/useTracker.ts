@@ -13,6 +13,7 @@ import {
   importCarryIn,
   removeTomorrowItem,
   reorderTrackerTasks,
+  setCurrentTask,
   updateTomorrowItem,
   updateTrackerDay,
   updateTrackerTask,
@@ -154,7 +155,11 @@ export function useTrackerActions(date: string): TrackerDayActions {
 
   const updateTask = (id: string, patch: TrackerTaskPatch) =>
     mutate({
-      apply: mapDay((day) => ({ ...day, tasks: day.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) })),
+      apply: mapDay((day) => ({
+        ...day,
+        currentTaskId: patch.done === true && day.currentTaskId === id ? null : day.currentTaskId,
+        tasks: day.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      })),
       // Edits to a task that's still saving are sent by settleTask.
       run: () => (isTemp(id) ? Promise.resolve() : unwrap(updateTrackerTask({ taskId: id, patch }))),
     });
@@ -190,7 +195,11 @@ export function useTrackerActions(date: string): TrackerDayActions {
       const task = tasks[index];
       if (!task) return;
       mutate({
-        apply: mapDay((day) => ({ ...day, tasks: day.tasks.filter((t) => t.id !== id) })),
+        apply: mapDay((day) => ({
+          ...day,
+          currentTaskId: day.currentTaskId === id ? null : day.currentTaskId,
+          tasks: day.tasks.filter((t) => t.id !== id),
+        })),
         run: () => (isTemp(id) ? Promise.resolve() : unwrap(deleteTrackerTask(id))),
         onSuccess: () =>
           undoToast(`Deleted “${task.title}”`, () => {
@@ -198,6 +207,14 @@ export function useTrackerActions(date: string): TrackerDayActions {
             void _drop;
             insertTask({ ...fields, index });
           }),
+      });
+    },
+
+    setCurrent: (taskId) => {
+      if (taskId && isTemp(taskId)) return;
+      mutate({
+        apply: mapDay((day) => ({ ...day, currentTaskId: taskId })),
+        run: () => unwrap(setCurrentTask({ date, taskId })),
       });
     },
 

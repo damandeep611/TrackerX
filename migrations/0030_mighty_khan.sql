@@ -1,0 +1,1 @@
+ALTER TABLE "tracker_days" ADD COLUMN "available_from" integer;

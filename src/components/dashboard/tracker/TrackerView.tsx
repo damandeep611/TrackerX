@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Lock, Moon, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -8,11 +8,13 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { relativeDayLabel, shiftDate, summarizeDay } from "@/lib/tracker";
+import { formatDuration } from "@/lib/duration";
+import { relativeDayLabel, shiftDate } from "@/lib/tracker";
 import type { TrackerCarryIn, TrackerDay, TrackerDayActions, TrackerDaySummary } from "@/types/tracker";
 import { CarryInBanner } from "./CarryInBanner";
-import { AvailableCard, DayCard } from "./DayCard";
+import { DayClockCard } from "./DayClockCard";
 import { EndOfDayCard } from "./EndOfDayCard";
+import { NowCard } from "./NowCard";
 import { ReminderNote } from "./ReminderNote";
 import { TaskTable } from "./TaskTable";
 import { TrackerHistory } from "./TrackerHistory";
@@ -59,8 +61,11 @@ export function TrackerView({
   const isToday = day.date === today;
   const [editingPast, setEditingPast] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const nowRef = useRef<HTMLDivElement>(null);
+  const upNextRef = useRef<HTMLDivElement>(null);
+  const [dropOnNow, setDropOnNow] = useState(false);
+  const [dropOnUpNext, setDropOnUpNext] = useState(false);
   const readOnly = loading || (!isToday && editingPast !== day.date);
-  const summary = summarizeDay(day);
   const go = (d: string) => {
     setEditingPast(null);
     onNavigate(d);
@@ -138,12 +143,6 @@ export function TrackerView({
             </div>
           )}
 
-          <ReminderNote
-            value={day.reminder}
-            readOnly={readOnly}
-            onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
-          />
-
           {isToday && carryIn && (
             <CarryInBanner
               carryIn={carryIn}
@@ -155,20 +154,159 @@ export function TrackerView({
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
             <div className="order-2 min-w-0 space-y-4 lg:order-1">
-              <TaskTable tasks={day.tasks} readOnly={readOnly} actions={actions} autoFocusAdd={autoFocusAdd} />
-              <CloseDayPrompt
-                isToday={isToday}
-                readOnly={readOnly}
-                open={day.tasks.filter((t) => !t.done).length}
-                onOpen={() => setReviewOpen(true)}
-              />
+              {(() => {
+                const open = day.tasks.filter((t) => !t.done);
+                const current = open.find((t) => t.id === day.currentTaskId) ?? null;
+                const rest = open.filter((t) => t.id !== current?.id);
+                const nextUp = rest[0] ?? null;
+                const done = day.tasks.filter((t) => t.done);
+                const nextDayLabel = relativeDayLabel(shiftDate(day.date, 1), today);
+
+                const restPlanned = rest.reduce((s, t) => s + (t.estimateMinutes ?? 0), 0);
+                const doneActual = done.reduce((s, t) => s + (t.actualMinutes ?? 0), 0);
+                let hasDrift = false;
+                let drift = 0;
+                for (const t of done) {
+                  if (t.estimateMinutes && t.actualMinutes) {
+                    hasDrift = true;
+                    drift += t.actualMinutes - t.estimateMinutes;
+                  }
+                }
+
+                const pointIn = (pt: { x: number; y: number } | null, el: HTMLElement | null) => {
+                  if (!pt || !el) return false;
+                  const r = el.getBoundingClientRect();
+                  return pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
+                };
+
+                return (
+                  <>
+                    <NowCard
+                      ref={nowRef}
+                      task={current}
+                      nextUp={nextUp}
+                      dayDate={day.date}
+                      readOnly={readOnly}
+                      dropActive={dropOnNow}
+                      onUpdate={(patch) => current && actions.updateTask(current.id, patch)}
+                      onStart={(id) => actions.setCurrent(id)}
+                      onRelease={() => actions.setCurrent(null)}
+                      onDragOut={(pt) => {
+                        const over = pointIn(pt, upNextRef.current);
+                        setDropOnUpNext((prev) => (prev === over ? prev : over));
+                      }}
+                      onDragOutEnd={(pt) => {
+                        setDropOnUpNext(false);
+                        if (pointIn(pt, upNextRef.current)) {
+                          actions.setCurrent(null);
+                        }
+                      }}
+                    />
+
+                    <TaskTable
+                      cardRef={upNextRef}
+                      cardClassName={cn(dropOnUpNext && "ring-2 ring-brand/50")}
+                      title="Up next"
+                      tasks={rest}
+                      readOnly={readOnly}
+                      autoFocusAdd={autoFocusAdd}
+                      emptyText={current ? "Nothing else queued." : "No tasks were planned this day."}
+                      onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
+                      dropTarget={nowRef}
+                      onDropOnTarget={(taskId) => actions.setCurrent(taskId)}
+                      onDragOverTarget={setDropOnNow}
+                      actions={{
+                        ...actions,
+                        reorderTasks: (newRestIds) => {
+                          if (!current) {
+                            actions.reorderTasks([...newRestIds, ...done.map((t) => t.id)]);
+                            return;
+                          }
+                          const currentIndex = open.findIndex((t) => t.id === current.id);
+                          const merged = [...newRestIds];
+                          merged.splice(
+                            Math.min(Math.max(currentIndex, 0), merged.length),
+                            0,
+                            current.id
+                          );
+                          actions.reorderTasks([...merged, ...done.map((t) => t.id)]);
+                        },
+                      }}
+                      headerRight={
+                        rest.length > 0 ? (
+                          <span className="tabular text-xs text-muted-foreground">
+                            {rest.length}
+                            {restPlanned > 0 ? ` · ${formatDuration(restPlanned)} planned` : ""}
+                          </span>
+                        ) : null
+                      }
+                    />
+
+                    {done.length > 0 && (
+                      <TaskTable
+                        title="Done"
+                        tasks={done}
+                        readOnly={readOnly}
+                        showAdd={false}
+                        reorderable={false}
+                        collapsible
+                        defaultCollapsed={done.length > 3}
+                        actions={actions}
+                        headerRight={
+                          <span className="tabular text-xs text-muted-foreground">
+                            {done.length}
+                            {doneActual > 0 ? ` · ${formatDuration(doneActual)}` : ""}
+                            {hasDrift && (
+                              <>
+                                {" · "}
+                                <span
+                                  className={
+                                    drift > 0
+                                      ? "text-warning"
+                                      : drift < 0
+                                        ? "text-success"
+                                        : "text-foreground"
+                                  }
+                                >
+                                  {drift > 0
+                                    ? `+${formatDuration(drift)}`
+                                    : drift < 0
+                                      ? `−${formatDuration(-drift)}`
+                                      : "0m"}
+                                </span>
+                                {" vs estimates"}
+                              </>
+                            )}
+                          </span>
+                        }
+                      />
+                    )}
+
+                    <WrapUpBar
+                      isToday={isToday}
+                      readOnly={readOnly}
+                      openCount={open.length}
+                      nextDayLabel={nextDayLabel}
+                      onOpen={() => setReviewOpen(true)}
+                    />
+                  </>
+                );
+              })()}
             </div>
-            <div className="order-1 grid gap-4 sm:grid-cols-2 lg:order-2 lg:grid-cols-1">
-              <DayCard summary={summary} isToday={isToday} />
-              <AvailableCard
-                available={day.availableMinutes}
+            <div className="order-1 grid gap-4 lg:order-2">
+              <DayClockCard
+                day={day}
+                today={today}
+                isToday={isToday}
+                isPast={day.date < today}
                 readOnly={readOnly}
-                onChange={(availableMinutes) => actions.updateDay({ availableMinutes })}
+                actions={actions}
+                nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
+              />
+              <ReminderNote
+                value={day.reminder}
+                readOnly={readOnly}
+                onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
               />
             </div>
           </div>
@@ -190,34 +328,59 @@ export function TrackerView({
   );
 }
 
-/** "Done for today?" under the tasks; opens the end-of-day review. */
-function CloseDayPrompt({
+function WrapUpBar({
   isToday,
   readOnly,
-  open,
+  openCount,
+  nextDayLabel,
   onOpen,
 }: {
   isToday: boolean;
   readOnly: boolean;
-  open: number;
+  openCount: number;
+  nextDayLabel: string;
   onOpen: () => void;
 }) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-border-strong p-5">
-      <div className="min-w-0">
-        <p className="font-medium text-foreground">{isToday ? "Done for today?" : "End of day"}</p>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          {isToday
-            ? open > 0
-              ? `Carry over what's left (${open}), note one thing you learned, plan tomorrow.`
-              : "Note one thing you learned and plan tomorrow."
-            : "What moved on, what you learned and the plan for the next day."}
-        </p>
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5">
+      <p className="min-w-0 text-sm text-muted-foreground">
+        {isToday ? (
+          openCount > 0 ? (
+            <>
+              <span className="font-medium text-foreground">Wrap up</span> · {openCount} open{" "}
+              {openCount === 1 ? "task" : "tasks"} will move to {nextDayLabel} unless you tick them.
+            </>
+          ) : (
+            <>
+              <span className="font-medium text-foreground">Wrap up</span> · everything&apos;s done. Note
+              one thing you learned.
+            </>
+          )
+        ) : (
+          <>
+            <span className="font-medium text-foreground">End of day</span> · What moved on, what you
+            learned and the plan for the next day.
+          </>
+        )}
+      </p>
+      <div className="flex shrink-0 items-center gap-2">
+        {isToday ? (
+          <>
+            <Button variant="outline" onClick={onOpen}>
+              Plan tomorrow
+            </Button>
+            <Button onClick={onOpen}>
+              <Moon />
+              Close the day
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" onClick={onOpen}>
+            <Moon />
+            {readOnly ? "View review" : "Open review"}
+          </Button>
+        )}
       </div>
-      <Button variant={isToday ? "default" : "outline"} onClick={onOpen}>
-        <Moon />
-        {isToday ? "Close the day" : readOnly ? "View review" : "Open review"}
-      </Button>
     </section>
   );
 }

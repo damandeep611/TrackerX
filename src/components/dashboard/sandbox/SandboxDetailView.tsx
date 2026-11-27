@@ -2,12 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Box, ChevronLeft, Gauge, MoreHorizontal, Palette, Timer, Trash2 } from "lucide-react";
-import { IconBadge } from "@/components/ui/icon-badge";
-import { isItemIconKey } from "@/lib/item-icons";
-import { AppearanceDialog } from "../IconPicker";
+import { AlertCircle, Box, ChevronLeft, MoreHorizontal, Palette, Timer, Trash2 } from "lucide-react";
+import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
-import { Card, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Card, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,28 +15,19 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSandboxLogs, useSandboxOverview, useSandboxResources, useSetSandboxIcon } from "@/hooks/useSandbox";
-import { toast } from "react-hot-toast";
-import {
-  buildSkillTakeaway,
-  formatDay,
-  formatHours,
-  projectEta,
-  weeklyPace,
-} from "@/lib/insights";
+import { useSandboxLogs, useSandboxOverview, useSetSandboxIcon } from "@/hooks/useSandbox";
+import { isItemIconKey } from "@/lib/item-icons";
 import { buildMarkers } from "@/lib/milestones";
 import type { SandboxOverview } from "@/types/sandbox";
-import { MilestoneDial } from "./MilestoneDial";
-import { MilestoneList } from "./MilestoneList";
+import { AppearanceDialog } from "../IconPicker";
+import { MonthHoursCard } from "./MonthHoursCard";
 import { QuickLogPanel } from "./QuickLog";
-import { ResourcesPanel } from "./ResourcesPanel";
-import { SandboxInsightsTab } from "./SandboxInsightsTab";
 import { DeleteSandboxDialog } from "./SandboxDialogs";
+import { SandboxProgressCard } from "./SandboxProgressCard";
 import { SessionList } from "./SessionList";
 
-/** /dashboard/sandbox/[id]: the dial with named 20h milestones, quick logging, sessions, insights, resources. */
+/** /dashboard/sandbox/[id]: progress card, sessions, quick logging, month calendar. */
 export default function SandboxDetailView({ sandboxId }: { sandboxId: string }) {
   const overview = useSandboxOverview(sandboxId);
 
@@ -75,11 +64,8 @@ export default function SandboxDetailView({ sandboxId }: { sandboxId: string }) 
 function Loaded({ overview }: { overview: SandboxOverview }) {
   const { sandbox, insights, milestones } = overview;
   const logsQuery = useSandboxLogs(sandbox.id);
-  const resourcesQuery = useSandboxResources(sandbox.id);
   const logs = logsQuery.data ?? [];
-  const resources = resourcesQuery.data ?? [];
 
-  const [editingMark, setEditingMark] = useState<number | null>(null);
   const durationRef = useRef<HTMLInputElement>(null);
 
   // L jumps to the custom-duration field (unless you're typing somewhere).
@@ -96,20 +82,14 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
   }, []);
 
   const markers = buildMarkers(sandbox.targetHours, insights.totalMinutes, milestones);
-  const eta = projectEta(insights, sandbox.targetHours);
-  const pace = weeklyPace(insights);
-
-  const stats = [
-    { label: "This week", value: formatHours(insights.last7.minutes) },
-    {
-      label: "Streak",
-      value: `${insights.streak.current} ${insights.streak.current === 1 ? "day" : "days"}`,
-    },
-    {
-      label: "Finish",
-      value: eta.remainingMinutes === 0 ? "Reached" : eta.date ? formatDay(eta.date, insights.today) : "—",
-    },
-  ];
+  const currentMonth = insights.today.slice(0, 7);
+  const monthMinutes = logs
+    .filter((l) => l.date.startsWith(currentMonth))
+    .reduce((sum, l) => sum + l.minutes, 0);
+  const monthLabel = new Date(`${currentMonth}-01T00:00:00Z`).toLocaleDateString("en-GB", {
+    month: "long",
+    timeZone: "UTC",
+  });
 
   return (
     <TooltipProvider>
@@ -124,50 +104,32 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
               Sandboxes
             </Link>
           }
-          title={
-            <span className="flex items-center gap-3">
-              <IconBadge icon={sandbox.icon} hints={[sandbox.name]} />
-              <span className="truncate">{sandbox.name}</span>
-            </span>
-          }
-          description={buildSkillTakeaway(
-            insights,
-            sandbox.targetHours,
-            "No sessions yet. Finish a block of work, then log it with one tap."
-          )}
+          title={sandbox.name}
           actions={<SandboxMenu sandbox={sandbox} />}
         />
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card className="h-full">
-            <CardHeader>
-              <CardTitle>
-                <Gauge />
-                Progress
-              </CardTitle>
-            </CardHeader>
-            <Well className="flex flex-1 items-center justify-center px-8 py-8 sm:px-12">
-              <MilestoneDial
-                targetHours={sandbox.targetHours}
-                totalMinutes={insights.totalMinutes}
-                markers={markers}
-                activeMark={editingMark}
-                onSelectMarker={setEditingMark}
-              />
-            </Well>
-            <CardFooter className="pb-2">
-              <dl className="grid w-full grid-cols-3 gap-4">
-                {stats.map((s) => (
-                  <div key={s.label}>
-                    <dt className="text-xs text-muted-foreground">{s.label}</dt>
-                    <dd className="tabular mt-0.5 text-sm text-foreground">{s.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </CardFooter>
-          </Card>
+        <SandboxProgressCard
+          sandboxId={sandbox.id}
+          targetHours={sandbox.targetHours}
+          insights={insights}
+          markers={markers}
+          sessionCount={logs.length}
+          monthMinutes={monthMinutes}
+          monthLabel={monthLabel}
+        />
 
-          <div className="flex flex-col gap-4">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
+          <div>
+            {logsQuery.isError ? (
+              <LoadError what="sessions" onRetry={() => logsQuery.refetch()} />
+            ) : logsQuery.isPending ? (
+              <Skeleton className="h-60 rounded-2xl" />
+            ) : (
+              <SessionList sandboxId={sandbox.id} logs={logs} today={insights.today} />
+            )}
+          </div>
+
+          <div className="grid gap-4">
             <Card>
               <CardHeader>
                 <CardTitle>
@@ -188,57 +150,15 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
                 )}
               </Well>
             </Card>
-            <MilestoneList
-              sandboxId={sandbox.id}
-              markers={markers}
-              totalMinutes={insights.totalMinutes}
-              weeklyMinutes={pace}
+
+            <MonthHoursCard
+              logs={logs}
               today={insights.today}
-              editing={editingMark}
-              onEditingChange={setEditingMark}
+              createdAt={sandbox.createdAt}
+              markers={markers}
             />
           </div>
         </div>
-
-        <Tabs defaultValue="sessions" className="gap-5">
-          <TabsList>
-            <TabsTrigger value="sessions" className="gap-1.5">
-              Sessions
-              {logs.length > 0 && <span className="tabular text-subtle-foreground">{logs.length}</span>}
-            </TabsTrigger>
-            <TabsTrigger value="insights">Insights</TabsTrigger>
-            <TabsTrigger value="resources" className="gap-1.5">
-              Resources
-              {resources.length > 0 && (
-                <span className="tabular text-subtle-foreground">{resources.length}</span>
-              )}
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="sessions">
-            {logsQuery.isError ? (
-              <LoadError what="sessions" onRetry={() => logsQuery.refetch()} />
-            ) : logsQuery.isPending ? (
-              <Skeleton className="h-60 rounded-2xl" />
-            ) : (
-              <SessionList sandboxId={sandbox.id} logs={logs} today={insights.today} />
-            )}
-          </TabsContent>
-
-          <TabsContent value="insights">
-            <SandboxInsightsTab insights={insights} logs={logs} targetHours={sandbox.targetHours} />
-          </TabsContent>
-
-          <TabsContent value="resources">
-            {resourcesQuery.isError ? (
-              <LoadError what="resources" onRetry={() => resourcesQuery.refetch()} />
-            ) : resourcesQuery.isPending ? (
-              <Skeleton className="h-60 rounded-2xl" />
-            ) : (
-              <ResourcesPanel sandboxId={sandbox.id} resources={resources} />
-            )}
-          </TabsContent>
-        </Tabs>
       </PageShell>
     </TooltipProvider>
   );

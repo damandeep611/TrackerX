@@ -34,6 +34,10 @@ export interface TrackerDay {
   date: string;
   /** Rough estimate set in the morning; null until set. Not a limit. */
   availableMinutes: number | null;
+  /** Start of the available window, minutes after local midnight (0–1439). Null = not set. */
+  availableFrom: number | null;
+  /** The task in "Now". Null = nothing in progress. */
+  currentTaskId: string | null;
   /** The note to self at the top ("You are probably overcomplicating it…"). */
   reminder: string | null;
   /** End of day → "One thing I learned". */
@@ -64,6 +68,7 @@ export const MAX_TOMORROW_ITEMS = 50;
 export interface TrackerDaySummary {
   date: string;
   availableMinutes: number | null;
+  availableFrom: number | null;
   plannedMinutes: number;
   actualMinutes: number;
   done: number;
@@ -82,7 +87,7 @@ export type TrackerTaskPatch = Partial<
 >;
 
 export type TrackerDayPatch = Partial<
-  Pick<TrackerDay, "availableMinutes" | "reminder" | "learned">
+  Pick<TrackerDay, "availableMinutes" | "availableFrom" | "reminder" | "learned">
 >;
 
 export type TomorrowPatch = Partial<Pick<TomorrowItem, "title" | "estimateMinutes">>;
@@ -97,6 +102,7 @@ export interface TrackerDayActions {
   updateTask: (id: string, patch: TrackerTaskPatch) => void;
   deleteTask: (id: string) => void;
   reorderTasks: (orderedIds: string[]) => void;
+  setCurrent: (taskId: string | null) => void;
   addTomorrow: (input: { title: string; estimateMinutes: number | null }) => void;
   updateTomorrow: (id: string, patch: TomorrowPatch) => void;
   removeTomorrow: (id: string) => void;

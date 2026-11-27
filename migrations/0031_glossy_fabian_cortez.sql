@@ -1,0 +1,2 @@
+ALTER TABLE "tracker_days" ADD COLUMN "current_task_id" uuid;--> statement-breakpoint
+ALTER TABLE "tracker_days" ADD CONSTRAINT "tracker_days_current_task_id_tracker_tasks_id_fk" FOREIGN KEY ("current_task_id") REFERENCES "public"."tracker_tasks"("id") ON DELETE set null ON UPDATE no action;

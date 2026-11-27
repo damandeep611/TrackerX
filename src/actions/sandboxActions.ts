@@ -1,19 +1,16 @@
 "use server";
 
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
-import * as cheerio from "cheerio";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
-import { sandboxes, sandboxLogs, sandboxMilestones, sandboxResources } from "@/db/schema/schema";
+import { sandboxes, sandboxLogs, sandboxMilestones } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
-import { assertResourceOwner, assertSandboxOwner, NotFoundError } from "@/lib/ownership";
+import { assertSandboxOwner, NotFoundError } from "@/lib/ownership";
 import { buildProjectInsights, INSIGHTS_WINDOW_DAYS, lastNDays } from "@/lib/insights";
 import { getUserToday } from "@/lib/user-today";
-import { safeFetchHtml } from "@/lib/safe-fetch";
 import {
   parseInput,
   tryParseInput,
-  zHttpUrl,
   zId,
   zLocalDate,
   zOptionalText,
@@ -23,11 +20,9 @@ import { MAX_ENTRY_MINUTES } from "@/types/skillDashboardTypes";
 import { ITEM_ICON_KEYS } from "@/lib/item-icons";
 import {
   MILESTONE_STEP_HOURS,
-  RESOURCE_TYPES,
   type NewSandboxLog,
   type SandboxLog,
   type SandboxOverview,
-  type SandboxResource,
   type SandboxSummary,
 } from "@/types/sandbox";
 
@@ -142,7 +137,7 @@ export async function deleteSandbox(sandboxId: string): Promise<Result> {
   const id = tryParseInput(zId, sandboxId);
   if (!id) return fail("Sandbox not found");
 
-  // Logs, resources and milestones go with it (ON DELETE CASCADE).
+  // Logs and milestones go with it (ON DELETE CASCADE).
   const [deleted] = await db
     .delete(sandboxes)
     .where(and(eq(sandboxes.id, id), eq(sandboxes.userId, userId)))
@@ -327,133 +322,5 @@ export async function setMilestoneLabel(data: {
         set: { label: input.label },
       });
   }
-  return { success: true };
-}
-
-/* -------------------------------------------------------------------------- */
-/* Resources                                                                  */
-/* -------------------------------------------------------------------------- */
-
-const resourceInput = z.object({
-  title: zText(300),
-  url: zHttpUrl,
-  resourceType: z.enum(RESOURCE_TYPES).catch("article"),
-  thumbnailUrl: zHttpUrl.optional().or(z.literal("")).transform((v) => v || undefined),
-});
-
-const toResource = (r: typeof sandboxResources.$inferSelect): SandboxResource => ({
-  ...r,
-  createdAt: r.createdAt.toISOString(),
-});
-
-export async function getSandboxResources(sandboxId: string): Promise<SandboxResource[]> {
-  const userId = await requireUser();
-  const id = parseInput(zId, sandboxId);
-  await assertSandboxOwner(id, userId);
-
-  const rows = await db
-    .select()
-    .from(sandboxResources)
-    .where(eq(sandboxResources.sandboxId, id))
-    .orderBy(desc(sandboxResources.createdAt));
-  return rows.map(toResource);
-}
-
-const FALLBACK_METADATA = { title: "", thumbnailUrl: "", resourceType: "article" };
-
-function detectResourceType(url: URL): { resourceType: string; thumbnailUrl?: string } {
-  const host = url.hostname.replace(/^www\./, "");
-  if (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be") {
-    const id = host === "youtu.be" ? url.pathname.slice(1) : url.searchParams.get("v");
-    const thumbnailUrl =
-      id && /^[\w-]{6,20}$/.test(id) ? `https://img.youtube.com/vi/${id}/mqdefault.jpg` : undefined;
-    return { resourceType: "video", thumbnailUrl };
-  }
-  if (host === "github.com") return { resourceType: "repo" };
-  return { resourceType: "article" };
-}
-
-/**
- * Link-preview scraper used by the "add resource" bar. Requires a session and
- * only fetches public https pages (see lib/safe-fetch.ts).
- */
-export async function fetchResourceMetadata(url: string) {
-  await requireUser();
-  const parsed = zHttpUrl.safeParse(url);
-  if (!parsed.success) return FALLBACK_METADATA;
-  const target = new URL(parsed.data);
-  const detected = detectResourceType(target);
-  const fallback = { ...FALLBACK_METADATA, ...detected, thumbnailUrl: detected.thumbnailUrl ?? "" };
-
-  try {
-    const res = await safeFetchHtml(target.toString());
-    if (res.status >= 400 || !/html/i.test(res.contentType)) return fallback;
-    const $ = cheerio.load(res.body);
-    const title = $('meta[property="og:title"]').attr("content") || $("title").first().text() || "";
-    const ogImage = $('meta[property="og:image"]').attr("content") || "";
-    const ogImageOk = zHttpUrl.safeParse(ogImage).success ? ogImage : "";
-
-    return {
-      title: title.trim().substring(0, 100),
-      thumbnailUrl: detected.thumbnailUrl ?? ogImageOk,
-      resourceType: detected.resourceType,
-    };
-  } catch (error) {
-    console.error("Scraping error:", error instanceof Error ? error.message : error);
-    return fallback;
-  }
-}
-
-export async function addResource(
-  sandboxId: string,
-  data: { title: string; url: string; resourceType: string; thumbnailUrl?: string }
-): Promise<Result<{ resource: SandboxResource }>> {
-  const userId = await requireUser();
-  const sid = tryParseInput(zId, sandboxId);
-  const input = tryParseInput(resourceInput, data);
-  if (!sid || !input) return fail("Add a title and an http(s) link");
-  if (!(await ownsSandbox(sid, userId))) return fail("Sandbox not found");
-
-  const [row] = await db
-    .insert(sandboxResources)
-    .values({
-      sandboxId: sid,
-      title: input.title,
-      url: input.url,
-      resourceType: input.resourceType,
-      thumbnailUrl: input.thumbnailUrl,
-    })
-    .returning();
-  return { success: true, resource: toResource(row) };
-}
-
-export async function deleteResource(resourceId: string, sandboxId: string): Promise<Result> {
-  const userId = await requireUser();
-  const rid = parseInput(zId, resourceId);
-  const sid = parseInput(zId, sandboxId);
-  await assertResourceOwner(rid, sid, userId);
-
-  await db
-    .delete(sandboxResources)
-    .where(and(eq(sandboxResources.id, rid), eq(sandboxResources.sandboxId, sid)));
-  return { success: true };
-}
-
-/** Set a resource to read/unread (idempotent, so a double click can't flip it back). */
-export async function setResourceStatus(
-  resourceId: string,
-  sandboxId: string,
-  status: "read" | "unread"
-): Promise<Result> {
-  const userId = await requireUser();
-  const rid = parseInput(zId, resourceId);
-  const sid = parseInput(zId, sandboxId);
-  const next = parseInput(z.enum(["read", "unread"]), status);
-  await assertResourceOwner(rid, sid, userId);
-
-  await db
-    .update(sandboxResources)
-    .set({ status: next })
-    .where(and(eq(sandboxResources.id, rid), eq(sandboxResources.sandboxId, sid)));
   return { success: true };
 }

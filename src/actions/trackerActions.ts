@@ -169,11 +169,17 @@ export async function getTrackerDay(date: string): Promise<TrackerDayData> {
     : [[], [], await latestReminder(userId, key)];
 
   const carryIn = key === (await todayKey()) && !row?.carryInHandled ? await computeCarryIn(userId, key) : null;
+  const currentTaskId =
+    row?.currentTaskId && tasks.some((t) => t.id === row.currentTaskId && !t.done)
+      ? row.currentTaskId
+      : null;
 
   return {
     day: {
       date: key,
       availableMinutes: row?.availableMinutes ?? null,
+      availableFrom: row?.availableFrom ?? null,
+      currentTaskId,
       reminder,
       learned: row?.learned ?? null,
       tasks,
@@ -209,6 +215,8 @@ export async function getTrackerHistory(): Promise<TrackerDaySummary[]> {
     summarizeDay({
       date: d.date,
       availableMinutes: d.availableMinutes,
+      availableFrom: d.availableFrom,
+      currentTaskId: d.currentTaskId,
       reminder: d.reminder,
       learned: d.learned,
       tasks: byDay.get(d.id) ?? [],
@@ -226,6 +234,7 @@ const dayPatchInput = z.object({
   patch: z
     .object({
       availableMinutes: z.number().int().min(1).max(MAX_AVAILABLE_MINUTES).nullable().optional(),
+      availableFrom: z.number().int().min(0).max(1439).nullable().optional(),
       reminder: zOptionalText(400).optional(),
       learned: zOptionalText(1000).optional(),
     })
@@ -314,6 +323,36 @@ const taskPatchInput = z.object({
     .strict(),
 });
 
+const currentInput = z.object({ date: zDateKey, taskId: zId.nullable() });
+
+export async function setCurrentTask(input: z.input<typeof currentInput>): Promise<Result> {
+  const userId = await requireUser();
+  const data = tryParseInput(currentInput, input);
+  if (!data) return fail(INVALID);
+  const dayId = await ensureDay(userId, data.date);
+
+  if (data.taskId !== null) {
+    const [task] = await db
+      .select({ id: trackerTasks.id })
+      .from(trackerTasks)
+      .where(
+        and(
+          eq(trackerTasks.id, data.taskId),
+          eq(trackerTasks.dayId, dayId),
+          eq(trackerTasks.done, false)
+        )
+      )
+      .limit(1);
+    if (!task) return fail(INVALID);
+  }
+
+  await db
+    .update(trackerDays)
+    .set({ currentTaskId: data.taskId, updatedAt: new Date() })
+    .where(eq(trackerDays.id, dayId));
+  return { success: true };
+}
+
 export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): Promise<Result> {
   const userId = await requireUser();
   const data = tryParseInput(taskPatchInput, input);
@@ -322,7 +361,15 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
     const task = await getOwnedTrackerTask(data.taskId, userId);
     const patch = Object.fromEntries(Object.entries(data.patch).filter(([, v]) => v !== undefined));
     if (Object.keys(patch).length > 0) {
-      await db.update(trackerTasks).set(patch).where(eq(trackerTasks.id, task.id));
+      await db.transaction(async (tx) => {
+        await tx.update(trackerTasks).set(patch).where(eq(trackerTasks.id, task.id));
+        if (data.patch.done === true) {
+          await tx
+            .update(trackerDays)
+            .set({ currentTaskId: null })
+            .where(and(eq(trackerDays.id, task.dayId), eq(trackerDays.currentTaskId, task.id)));
+        }
+      });
     }
     return { success: true };
   });

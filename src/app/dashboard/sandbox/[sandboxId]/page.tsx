@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
-import { getSandboxLogs, getSandboxOverview, getSandboxResources } from "@/actions/sandboxActions";
+import { getSandboxLogs, getSandboxOverview } from "@/actions/sandboxActions";
 import SandboxDetailView from "@/components/dashboard/sandbox/SandboxDetailView";
 import { getQueryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -16,13 +16,10 @@ export default async function SandboxDetailPage({ params }: { params: Promise<{ 
 
   const queryClient = getQueryClient();
   queryClient.setQueryData(queryKeys.sandboxes.overview(sandboxId), overview);
-  await Promise.all([
-    queryClient.prefetchQuery({ queryKey: queryKeys.sandboxes.logs(sandboxId), queryFn: () => getSandboxLogs(sandboxId) }),
-    queryClient.prefetchQuery({
-      queryKey: queryKeys.sandboxes.resources(sandboxId),
-      queryFn: () => getSandboxResources(sandboxId),
-    }),
-  ]);
+  await queryClient.prefetchQuery({
+    queryKey: queryKeys.sandboxes.logs(sandboxId),
+    queryFn: () => getSandboxLogs(sandboxId),
+  });
 
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>

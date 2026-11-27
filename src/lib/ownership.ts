@@ -4,7 +4,6 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import {
   sandboxes,
-  sandboxResources,
   skillCard,
   skillTask,
   trackerDays,
@@ -28,23 +27,6 @@ export async function assertSandboxOwner(sandboxId: string, userId: string) {
     .where(and(eq(sandboxes.id, sandboxId), eq(sandboxes.userId, userId)))
     .limit(1);
   if (!row) throw new NotFoundError("Sandbox");
-}
-
-/** Throws unless `resourceId` belongs to `sandboxId` and the sandbox belongs to `userId`. */
-export async function assertResourceOwner(resourceId: string, sandboxId: string, userId: string) {
-  const [row] = await db
-    .select({ id: sandboxResources.id })
-    .from(sandboxResources)
-    .innerJoin(sandboxes, eq(sandboxResources.sandboxId, sandboxes.id))
-    .where(
-      and(
-        eq(sandboxResources.id, resourceId),
-        eq(sandboxResources.sandboxId, sandboxId),
-        eq(sandboxes.userId, userId)
-      )
-    )
-    .limit(1);
-  if (!row) throw new NotFoundError("Resource");
 }
 
 /** Returns the skill's slug if `skillId` belongs to `userId`, otherwise null. */

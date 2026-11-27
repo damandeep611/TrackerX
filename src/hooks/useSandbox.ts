@@ -2,27 +2,21 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
-  addResource,
   createSandbox,
-  deleteResource,
   deleteSandbox,
   deleteSandboxLog,
   getSandboxes,
   getSandboxLogs,
   getSandboxOverview,
-  getSandboxResources,
   logSandboxSession,
   setMilestoneLabel,
-  setResourceStatus,
   setSandboxIcon,
 } from "@/actions/sandboxActions";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
 import type {
-  ResourceStatus,
   SandboxLog,
   SandboxOverview,
-  SandboxResource,
   SandboxSummary,
 } from "@/types/sandbox";
 
@@ -55,10 +49,6 @@ export function useSandboxOverview(id: string) {
 
 export function useSandboxLogs(id: string) {
   return useQuery({ queryKey: queryKeys.sandboxes.logs(id), queryFn: () => getSandboxLogs(id) });
-}
-
-export function useSandboxResources(id: string) {
-  return useQuery({ queryKey: queryKeys.sandboxes.resources(id), queryFn: () => getSandboxResources(id) });
 }
 
 /* --------------------------------- caches --------------------------------- */
@@ -248,67 +238,6 @@ export function useSetMilestone(sandboxId: string) {
     onError: (_e, _v, ctx) => restore(qc, ctx?.snap),
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
-}
-
-/* -------------------------------- resources ------------------------------- */
-
-export function useResourceMutations(sandboxId: string) {
-  const qc = useQueryClient();
-  const key = queryKeys.sandboxes.resources(sandboxId);
-  const set = (fn: (rs: SandboxResource[]) => SandboxResource[]) =>
-    qc.setQueryData<SandboxResource[]>(key, (old) => fn(old ?? []));
-  const settle = () => qc.invalidateQueries({ queryKey: key });
-
-  const add = useMutation({
-    mutationFn: (input: { title: string; url: string; resourceType: string; thumbnailUrl?: string }) =>
-      unwrap(addResource(sandboxId, input)).then((r) => r.resource),
-    onMutate: async (input) => {
-      const snap = await snapshot(qc, [key]);
-      const id = tempId();
-      set((rs) => [
-        {
-          id,
-          sandboxId,
-          title: input.title,
-          url: input.url,
-          thumbnailUrl: input.thumbnailUrl || null,
-          resourceType: input.resourceType,
-          status: "unread",
-          createdAt: new Date().toISOString(),
-        },
-        ...rs,
-      ]);
-      return { snap, id };
-    },
-    onSuccess: (saved, _v, ctx) => set((rs) => rs.map((r) => (r.id === ctx?.id ? saved : r))),
-    onError: (_e, _v, ctx) => restore(qc, ctx?.snap),
-    onSettled: settle,
-  });
-
-  const remove = useMutation({
-    mutationFn: (id: string) => unwrap(deleteResource(id, sandboxId)),
-    onMutate: async (id) => {
-      const snap = await snapshot(qc, [key]);
-      set((rs) => rs.filter((r) => r.id !== id));
-      return { snap };
-    },
-    onError: (_e, _v, ctx) => restore(qc, ctx?.snap),
-    onSettled: settle,
-  });
-
-  const setStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: ResourceStatus }) =>
-      unwrap(setResourceStatus(id, sandboxId, status)),
-    onMutate: async ({ id, status }) => {
-      const snap = await snapshot(qc, [key]);
-      set((rs) => rs.map((r) => (r.id === id ? { ...r, status } : r)));
-      return { snap };
-    },
-    onError: (_e, _v, ctx) => restore(qc, ctx?.snap),
-    onSettled: settle,
-  });
-
-  return { add, remove, setStatus, isTemp };
 }
 
 export type { SandboxSummary };

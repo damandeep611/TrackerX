@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -24,6 +25,10 @@ export const trackerDays = pgTable("tracker_days", {
   date: date("date", { mode: "string" }).notNull(),
   /** Rough estimate set in the morning; not a limit. */
   availableMinutes: integer("available_minutes"),
+  /** Start of the available window, minutes after local midnight (0–1439). Null = not set. */
+  availableFrom: integer("available_from"),
+  /** The task in "Now". Null = nothing in progress. Cleared when the task is done or deleted. */
+  currentTaskId: uuid("current_task_id").references((): AnyPgColumn => trackerTasks.id, { onDelete: "set null" }),
   /** Note to self; copied from the previous day when a day is created. */
   reminder: text("reminder"),
   learned: text("learned"),

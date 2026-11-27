@@ -2,10 +2,6 @@ import type { SkillInsights } from "@/lib/insights";
 
 /** Shared shapes passed between the sandbox Server Actions and client components. */
 
-export const RESOURCE_TYPES = ["video", "article", "repo", "documentation"] as const;
-export type ResourceType = (typeof RESOURCE_TYPES)[number];
-export type ResourceStatus = "read" | "unread";
-
 /** A sandbox on the list page, with its logged time and recent activity. */
 export interface SandboxSummary {
   id: string;
@@ -40,17 +36,6 @@ export interface SandboxLog {
   minutes: number;
   /** The user's local calendar date, "YYYY-MM-DD". */
   date: string;
-  createdAt: string; // ISO
-}
-
-export interface SandboxResource {
-  id: string;
-  sandboxId: string;
-  title: string;
-  url: string;
-  thumbnailUrl: string | null;
-  resourceType: string;
-  status: string;
   createdAt: string; // ISO
 }
 

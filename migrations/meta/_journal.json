@@ -204,6 +204,27 @@
       "when": 1795706159610,
       "tag": "0028_sticky_speedball",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795776334571,
+      "tag": "0029_illegal_jubilee",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795776736841,
+      "tag": "0030_mighty_khan",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795778010216,
+      "tag": "0031_glossy_fabian_cortez",
+      "breakpoints": true
     }
   ]
 }

@@ -47,6 +47,7 @@ export function summarizeDay(day: TrackerDay): TrackerDaySummary {
   return {
     date: day.date,
     availableMinutes: day.availableMinutes,
+    availableFrom: day.availableFrom,
     plannedMinutes,
     actualMinutes,
     done,

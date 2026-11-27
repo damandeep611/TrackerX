@@ -133,7 +133,7 @@ export function CreateSandboxDialog({
   );
 }
 
-/** Confirm before deleting: sessions, milestones and resources go with it. */
+/** Confirm before deleting: sessions and milestones go with it. */
 export function DeleteSandboxDialog({
   sandbox,
   open,
@@ -167,7 +167,7 @@ export function DeleteSandboxDialog({
         <DialogHeader>
           <DialogTitle>Delete {sandbox.name}?</DialogTitle>
           <DialogDescription>
-            All of its sessions, milestone names and resources are removed for good. This can&apos;t be
+            All of its sessions and milestone names are removed for good. This can&apos;t be
             undone.
           </DialogDescription>
         </DialogHeader>

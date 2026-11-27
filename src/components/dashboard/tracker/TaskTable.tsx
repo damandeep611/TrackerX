@@ -1,16 +1,19 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpToLine,
   Check,
+  ChevronDown,
   CornerDownLeft,
   CornerDownRight,
   GripVertical,
   ListChecks,
   MoreHorizontal,
+  Play,
   Plus,
   RotateCcw,
   Trash2,
@@ -46,16 +49,45 @@ export function TaskTable({
   readOnly,
   actions,
   autoFocusAdd,
+  title = "Tasks",
+  showAdd = true,
+  reorderable = true,
+  collapsible = false,
+  defaultCollapsed = false,
+  headerRight,
+  emptyText = "No tasks were planned this day.",
+  onMakeCurrent,
+  cardRef,
+  cardClassName,
+  dropTarget,
+  onDropOnTarget,
+  onDragOverTarget,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
   actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks">;
   /** Focus "Add a task" on mount (the sidebar's N shortcut). */
   autoFocusAdd?: boolean;
+  title?: string;
+  showAdd?: boolean;
+  reorderable?: boolean;
+  collapsible?: boolean;
+  defaultCollapsed?: boolean;
+  headerRight?: ReactNode;
+  emptyText?: string;
+  onMakeCurrent?: (taskId: string) => void;
+  cardRef?: Ref<HTMLDivElement>;
+  cardClassName?: string;
+  dropTarget?: RefObject<HTMLElement | null>;
+  onDropOnTarget?: (taskId: string) => void;
+  onDragOverTarget?: (over: boolean) => void;
 }) {
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const preDragOrderRef = useRef<string[] | null>(null);
   const done = tasks.filter((t) => t.done).length;
 
   const move = (id: string, by: -1 | 1) => {
+    if (!reorderable) return;
     const i = tasks.findIndex((t) => t.id === id);
     const j = i + by;
     if (i < 0 || j < 0 || j >= tasks.length) return;
@@ -64,72 +96,129 @@ export function TaskTable({
     actions.reorderTasks(ids);
   };
 
+  const rightContent =
+    headerRight !== undefined ? (
+      headerRight
+    ) : tasks.length > 0 ? (
+      <span className="text-xs text-muted-foreground">
+        <span className="tabular text-foreground">{done}</span>&nbsp;of&nbsp;
+        <span className="tabular">{tasks.length}</span>&nbsp;done
+      </span>
+    ) : null;
+
+  const rows = (
+    <AnimatePresence initial={false}>
+      {tasks.map((task, i) => (
+        <TaskRow
+          key={task.id}
+          task={task}
+          index={i}
+          count={tasks.length}
+          readOnly={readOnly}
+          reorderable={reorderable}
+          onUpdate={(patch) => actions.updateTask(task.id, patch)}
+          onDelete={() => actions.deleteTask(task.id)}
+          onMove={(by) => move(task.id, by)}
+          onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
+          dropTarget={dropTarget}
+          onDragStartCapture={() => {
+            preDragOrderRef.current = tasks.map((t) => t.id);
+          }}
+          onDragOverTarget={onDragOverTarget}
+          onDropOnTarget={(taskId) => {
+            const pre = preDragOrderRef.current;
+            preDragOrderRef.current = null;
+            if (pre) {
+              const cur = tasks.map((t) => t.id);
+              if (pre.length === cur.length && pre.some((id, idx) => id !== cur[idx])) {
+                actions.reorderTasks(pre);
+              }
+            }
+            onDropOnTarget?.(taskId);
+          }}
+        />
+      ))}
+    </AnimatePresence>
+  );
+
   return (
-    <Card>
+    <Card ref={cardRef} className={cardClassName}>
       <CardHeader>
         <CardTitle>
           <ListChecks />
-          Tasks
+          {title}
         </CardTitle>
-        {tasks.length > 0 && (
-          <CardAction className="text-xs text-muted-foreground">
-            <span className="tabular text-foreground">{done}</span>&nbsp;of&nbsp;<span className="tabular">{tasks.length}</span>&nbsp;done
+        {(rightContent || collapsible) && (
+          <CardAction>
+            {collapsible ? (
+              <button
+                type="button"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed((c) => !c)}
+                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                {rightContent}
+                <ChevronDown
+                  className={cn("size-3.5 transition-transform", collapsed && "-rotate-90")}
+                  aria-hidden
+                />
+              </button>
+            ) : (
+              rightContent
+            )}
           </CardAction>
         )}
       </CardHeader>
 
-      <Well className="p-1.5 sm:p-2">
-        {tasks.length > 0 && (
-          <div
-            aria-hidden
-            className={cn(
-              GRID,
-              "hidden px-2 pt-1 pb-2 text-[11px] font-medium text-subtle-foreground sm:grid"
+      {!collapsed && (
+        <>
+          <Well className="p-1.5 sm:p-2">
+            {tasks.length > 0 && (
+              <div
+                aria-hidden
+                className={cn(
+                  GRID,
+                  "hidden px-2 pt-1 pb-2 text-[11px] font-medium text-subtle-foreground sm:grid"
+                )}
+              >
+                <span className="text-center">#</span>
+                <span />
+                <span>Task</span>
+                <span className="tabular pr-1.5 text-right">est / actual</span>
+                <span />
+              </div>
             )}
-          >
-            <span className="text-center">#</span>
-            <span />
-            <span>Task</span>
-            <span className="tabular pr-1.5 text-right">est / actual</span>
-            <span />
-          </div>
-        )}
 
-        <Reorder.Group
-          as="div"
-          axis="y"
-          values={tasks}
-          onReorder={(next: TrackerTask[]) => actions.reorderTasks(next.map((t) => t.id))}
-          className="space-y-px"
-        >
-          <AnimatePresence initial={false}>
-            {tasks.map((task, i) => (
-              <TaskRow
-                key={task.id}
-                task={task}
-                index={i}
-                count={tasks.length}
-                readOnly={readOnly}
-                onUpdate={(patch) => actions.updateTask(task.id, patch)}
-                onDelete={() => actions.deleteTask(task.id)}
-                onMove={(by) => move(task.id, by)}
-              />
-            ))}
-          </AnimatePresence>
-        </Reorder.Group>
+            {reorderable ? (
+              <Reorder.Group
+                as="div"
+                axis="y"
+                values={tasks}
+                onReorder={(next: TrackerTask[]) => actions.reorderTasks(next.map((t) => t.id))}
+                className="space-y-px"
+              >
+                {rows}
+              </Reorder.Group>
+            ) : (
+              <div className="space-y-px">{rows}</div>
+            )}
 
-        {!readOnly && <AddTaskRow onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />}
-        {readOnly && tasks.length === 0 && (
-          <p className="px-3 py-6 text-center text-sm text-muted-foreground">No tasks were planned this day.</p>
-        )}
-      </Well>
+            {!readOnly && showAdd && (
+              <AddTaskRow onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />
+            )}
+            {(readOnly || !showAdd) && tasks.length === 0 && (
+              <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
+            )}
+          </Well>
 
-      {!readOnly && tasks.length > 0 && (
-        <p className="hidden px-3 pb-2 text-[11px] text-subtle-foreground sm:block">
-          Click any cell to edit · drag the number or <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to reorder ·
-          times like <span className="tabular">45m</span>, <span className="tabular">1h 30m</span>,{" "}
-          <span className="tabular">1:45</span>
-        </p>
+          {!readOnly && reorderable && tasks.length > 0 && (
+            <p className="hidden px-3 pb-2 text-[11px] text-subtle-foreground sm:block">
+              Click any cell to edit · drag the number or <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to reorder ·
+              times like <span className="tabular">45m</span>, <span className="tabular">1h 30m</span>,{" "}
+              <span className="tabular">1:45</span>
+            </p>
+          )}
+        </>
       )}
     </Card>
   );
@@ -140,25 +229,55 @@ function TaskRow({
   index,
   count,
   readOnly,
+  reorderable,
   onUpdate,
   onDelete,
   onMove,
+  onMakeCurrent,
+  dropTarget,
+  onDragStartCapture,
+  onDragOverTarget,
+  onDropOnTarget,
 }: {
   task: TrackerTask;
   index: number;
   count: number;
   readOnly?: boolean;
+  reorderable: boolean;
   onUpdate: (patch: Partial<TrackerTask>) => void;
   onDelete: () => void;
   onMove: (by: -1 | 1) => void;
+  onMakeCurrent?: () => void;
+  dropTarget?: RefObject<HTMLElement | null>;
+  onDragStartCapture?: () => void;
+  onDragOverTarget?: (over: boolean) => void;
+  onDropOnTarget?: (taskId: string) => void;
 }) {
   const controls = useDragControls();
   const [dragging, setDragging] = useState(false);
+  const wasOverRef = useRef(false);
   const over =
     task.estimateMinutes && task.actualMinutes ? task.actualMinutes - task.estimateMinutes : 0;
 
+  const isInsideDropTarget = (event: MouseEvent | TouchEvent | PointerEvent) => {
+    const el = dropTarget?.current;
+    if (!el) return false;
+    let x: number | null = null;
+    let y: number | null = null;
+    if ("clientX" in event && typeof event.clientX === "number") {
+      x = event.clientX;
+      y = event.clientY;
+    } else if ("changedTouches" in event && event.changedTouches.length > 0) {
+      x = event.changedTouches[0].clientX;
+      y = event.changedTouches[0].clientY;
+    }
+    if (x === null || y === null) return false;
+    const rect = el.getBoundingClientRect();
+    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (readOnly || !e.altKey) return;
+    if (readOnly || !reorderable || !e.altKey) return;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
       onMove(e.key === "ArrowUp" ? -1 : 1);
@@ -168,26 +287,16 @@ function TaskRow({
     }
   };
 
-  return (
-    <Reorder.Item
-      as="div"
-      value={task}
-      dragListener={false}
-      dragControls={controls}
-      onDragStart={() => setDragging(true)}
-      onDragEnd={() => setDragging(false)}
-      onKeyDown={onKeyDown}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
-      exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
-      className={cn(
-        "group relative rounded-lg px-2 py-2 transition-[background-color,box-shadow] duration-150",
-        "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
-        dragging && "z-10 bg-card shadow-raised ring-1 ring-border-strong dark:bg-surface-3"
-      )}
-    >
-      <div className={cn(GRID, "flex flex-wrap items-start gap-x-2 gap-y-1")}>
-        {/* Number; becomes the drag handle on hover. */}
+  const rowClassName = cn(
+    "group relative rounded-lg px-2 py-2 transition-[background-color,box-shadow] duration-150",
+    "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
+    dragging && "z-10 bg-card shadow-raised ring-1 ring-border-strong dark:bg-surface-3"
+  );
+
+  const rowContent = (
+    <div className={cn(GRID, "flex flex-wrap items-start gap-x-2 gap-y-1")}>
+      {/* Number; becomes the drag handle on hover. */}
+      {reorderable ? (
         <button
           type="button"
           tabIndex={-1}
@@ -216,6 +325,17 @@ function TaskRow({
             <GripVertical className="absolute size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           )}
         </button>
+      ) : (
+        <span
+          aria-hidden
+          className={cn(
+            "tabular mt-1 hidden h-6 w-6 shrink-0 items-center justify-center text-xs text-subtle-foreground sm:flex",
+            task.done && "opacity-60"
+          )}
+        >
+          {index + 1}
+        </span>
+      )}
 
         <DoneToggle
           done={task.done}
@@ -306,18 +426,83 @@ function TaskRow({
         </div>
 
         {!readOnly && (
-          <div className="absolute top-2 right-1.5 sm:static sm:mt-0.5">
+          <div className="absolute top-2 right-1.5 flex items-center gap-0.5 sm:static sm:mt-0.5">
+            {onMakeCurrent && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Start ${task.title}`}
+                onClick={onMakeCurrent}
+                className="opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+              >
+                <Play className="size-3.5" aria-hidden />
+              </Button>
+            )}
             <RowMenu
               task={task}
+              reorderable={reorderable}
               canUp={index > 0}
               canDown={index < count - 1}
               onToggle={() => onUpdate({ done: !task.done })}
               onMove={onMove}
+              onMakeCurrent={onMakeCurrent}
               onDelete={onDelete}
             />
           </div>
         )}
-      </div>
+    </div>
+  );
+
+  if (!reorderable) {
+    return (
+      <motion.div
+        onKeyDown={onKeyDown}
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
+        exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
+        className={rowClassName}
+      >
+        {rowContent}
+      </motion.div>
+    );
+  }
+
+  return (
+    <Reorder.Item
+      as="div"
+      value={task}
+      dragListener={false}
+      dragControls={controls}
+      onDragStart={() => {
+        setDragging(true);
+        wasOverRef.current = false;
+        onDragStartCapture?.();
+      }}
+      onDrag={(event) => {
+        if (!dropTarget) return;
+        const inside = isInsideDropTarget(event);
+        if (inside !== wasOverRef.current) {
+          wasOverRef.current = inside;
+          onDragOverTarget?.(inside);
+        }
+      }}
+      onDragEnd={(event) => {
+        setDragging(false);
+        const inside = dropTarget ? isInsideDropTarget(event) : false;
+        wasOverRef.current = false;
+        onDragOverTarget?.(false);
+        if (inside) {
+          onDropOnTarget?.(task.id);
+        }
+      }}
+      onKeyDown={onKeyDown}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
+      exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
+      className={rowClassName}
+    >
+      {rowContent}
     </Reorder.Item>
   );
 }
@@ -369,17 +554,21 @@ function DoneToggle({
 
 function RowMenu({
   task,
+  reorderable,
   canUp,
   canDown,
   onToggle,
   onMove,
+  onMakeCurrent,
   onDelete,
 }: {
   task: TrackerTask;
+  reorderable: boolean;
   canUp: boolean;
   canDown: boolean;
   onToggle: () => void;
   onMove: (by: -1 | 1) => void;
+  onMakeCurrent?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -399,16 +588,26 @@ function RowMenu({
           {task.done ? <RotateCcw /> : <Check />}
           {task.done ? "Mark as not done" : "Mark as done"}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!canUp} onSelect={() => onMove(-1)}>
-          <ArrowUp />
-          Move up
-          <DropdownMenuShortcut>Alt ↑</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!canDown} onSelect={() => onMove(1)}>
-          <ArrowDown />
-          Move down
-          <DropdownMenuShortcut>Alt ↓</DropdownMenuShortcut>
-        </DropdownMenuItem>
+        {onMakeCurrent && (
+          <DropdownMenuItem onSelect={onMakeCurrent}>
+            <ArrowUpToLine />
+            Make current
+          </DropdownMenuItem>
+        )}
+        {reorderable && (
+          <>
+            <DropdownMenuItem disabled={!canUp} onSelect={() => onMove(-1)}>
+              <ArrowUp />
+              Move up
+              <DropdownMenuShortcut>Alt ↑</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!canDown} onSelect={() => onMove(1)}>
+              <ArrowDown />
+              Move down
+              <DropdownMenuShortcut>Alt ↓</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem variant="destructive" onSelect={onDelete}>
           <Trash2 />

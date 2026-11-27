@@ -2,9 +2,9 @@
 
 Personal app for putting in hours and seeing honest progress.
 - **Skills**: tasks (To do / Doing / Done) with quick time logs toward an hour target. Each skill has an icon + color (round badge).
-- **Sandboxes**: deep-work projects with an hour target, quick session logs, a radial dial with a marker every 20h (markers can be named), and link resources.
-- **Tracker** (`/dashboard/tracker`): the daily plan. Task table with estimate/actual time, end-of-day review, carry-over into the next day. History = the day timeline grouped by week.
-- **Overview** (`/dashboard`): tracker KPIs, hours per day, a 13-week heatmap (Hours / Plan), then skills.
+- **Sandboxes**: deep-work projects with an hour target, quick session logs, a progress card with named 20h milestone markers, and a monthly hours calendar.
+- **Tracker** (`/dashboard/tracker`): the daily plan. Now / Up next / Done / Wrap up workflow with current-task pinning, right-rail 24h/12h clock (`DayClockCard`), end-of-day review, carry-over into the next day. History = the day timeline grouped by week.
+- **Overview** (`/dashboard`): tracker KPIs (`KpiPanel` / `KpiTile`), hours per day, a 13-week heatmap (Hours / Plan), then skills.
 
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
 
@@ -15,11 +15,11 @@ Open work: `features-todo.md`. Current product direction (tracker as the one pla
 - Port 3000 is the owner's other project; never kill it. Stop dev servers by PID.
 
 ## Stack
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · cheerio · react-hot-toast · pnpm. No tests and no rate limiting yet.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · react-hot-toast · pnpm. No tests and no rate limiting yet.
 
 ## Commands
 - `pnpm dev` / `pnpm build` / `pnpm lint` (`eslint .`, flat config).
-- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0028` = `icon` columns on `skillcard` and `sandboxes`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
+- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0031` = `current_task_id` on `tracker_days`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
 
 ## Where things are
 ```
@@ -27,15 +27,15 @@ src/actions/        Server Actions, one file per domain: skillCard, skillTask, t
                     dashboardInsights, skillInsights. The only route handler is Better Auth (app/api/auth).
 src/app/            routes (below); providers/ (QueryProvider, AppearanceProvider = next-themes + MotionConfig);
                     the root layout holds the only <Toaster>
-src/components/ui/  design system primitives
-src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox, tracker,
+src/components/ui/  design system primitives (including `kpi-tile.tsx`)
+src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList, QuickLogPanel), tracker (NowCard, TaskTable, DayClockCard, DayClock, WrapUpBar),
                     insights (WeeklyHoursCard, shared), sidebar (nav-config.ts, CommandPalette = Ctrl/⌘K),
                     IconPicker.tsx (icon/color pickers + AppearanceDialog)
 src/components/landing/  landing page; previews render real components with demo-data.ts
 src/db/schema/      schema.ts (skills; re-exports sandbox-schema + tracker-schema), auth-schema.ts
-src/hooks/          one React Query hook file per domain: useSkills, useSkillPage, useSandbox, useTracker, useDashboardAnalytics
-src/lib/            server-only: require-user, ownership, validation (zod helpers), safe-fetch, skill-hours, user-today
-                    pure: duration, insights, milestones, tracker, query-keys, skill-colors, item-icons, safe-next
+src/hooks/          domain hooks (useSkills, useSkillPage, useSandbox, useTracker, useDashboardAnalytics) + UI hooks (useNowMinute, useDialMode)
+src/lib/            server-only: require-user, ownership, validation (zod helpers), skill-hours, user-today
+                    pure: duration, insights, milestones, tracker, day-clock, query-keys, skill-colors, item-icons, safe-next
 src/types/          shared types + limits: MAX_ENTRY_MINUTES = 180, MAX_TRACKER_TASK_MINUTES = 720, MILESTONE_STEP_HOURS = 20
 src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (UX only, not an auth check)
 ```
@@ -49,17 +49,17 @@ src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (U
 | `/dashboard/skills/[slug]` | `SkillPage` | tasks (+minutes), insights, tag suggestions |
 | `/dashboard/tracker` | `TrackerPage` | day (`?date=`), history (`?tab=history`, the sidebar's History), `?add=1` focuses Add a task |
 | `/dashboard/sandbox` | `SandboxListView` | sandboxes with totals + 14-day activity |
-| `/dashboard/sandbox/[sandboxId]` | `SandboxDetailView` | overview, sessions, resources |
+| `/dashboard/sandbox/[sandboxId]` | `SandboxDetailView` | progress, sessions, quick log, month calendar |
 
 Every dashboard page: server prefetch → `HydrationBoundary` → client component; `loading.tsx` / `error.tsx` / `not-found.tsx` exist.
 
 ## Data model
 - `user` → `skillCard` → `skillTask` → `timeLog` (timeLog also has `skill_id`, `user_id`). `skillCard.slug` is unique per user.
 - `icon` on `skillcard` and `sandboxes` is a key from `lib/item-icons.ts` (null = guessed from name/category); render with `IconBadge`.
-- `user` → `sandboxes` → `sandbox_logs` (minutes + `logged_date`), `sandbox_resources`, `sandbox_milestones` (named markers only). Totals are summed from logs.
+- `user` → `sandboxes` → `sandbox_logs` (minutes + `logged_date`), `sandbox_milestones` (named markers only). Totals are summed from logs.
 - `getTrackerHistory` returns 91 days (`TRACKER_HISTORY_DAYS`, 13 weeks) of `TrackerDaySummary`; Overview and History share that query.
-- `user` → `tracker_days` (unique `(user_id, date)`) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
-- All FKs cascade, so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
+- `user` → `tracker_days` (unique `(user_id, date)`, optional `available_from` + `current_task_id`) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
+- All FKs cascade (except `tracker_days.current_task_id` → `ON DELETE SET NULL`), so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
 
 ## Conventions
 - **Server Actions**: `const userId = await requireUser()` → validate with zod (`parseInput`, or `tryParseInput` when returning `{ success, error }`) → check ownership of every client id (`lib/ownership.ts`) → scope every query by user. Every export of a `"use server"` file is a public endpoint, so internal helpers go in `src/lib/` with `import "server-only"`. Use `db.transaction` for multi-table writes.
@@ -69,14 +69,13 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - **Dates**: skill and sandbox logs store the user's local date at UTC midnight (client sends `localDateKey()`; server accepts ±2 days). Server "today" = `getUserToday()` (from the `tz` cookie). Bucket with `to_char(logged_date,'YYYY-MM-DD')`, format with `timeZone: "UTC"`. Tracker tables use Postgres `date` columns and `zDateKey`.
 - **Limits**: one skill/sandbox time entry is 1–180 min (UI + zod, with a warning). Tracker task times go up to 12h.
 - **Queries**: no N+1; aggregate with `GROUP BY` / `inArray` / joined subqueries.
-- **External URLs**: only through `safeFetchHtml` (`lib/safe-fetch.ts`).
 
 ## Design system
 - Look: calm near-black / soft-white surfaces, panel inside panel, hairline borders, monospace tabular numbers with a muted unit, small bar sparklines, segmented progress, delta chips, pill tabs, one accent per metric. Light + dark. Calm and professional: no flashy gradients.
 - Tokens (`globals.css`): surfaces `bg-background` → `bg-card` → `bg-surface-2` → `bg-surface-3`; text `text-foreground` / `text-muted-foreground` / `text-subtle-foreground`; lines `border-border` / `border-border-strong`; accents `brand`, `success`, `warning`, `danger` (+ `-soft`), charts `var(--chart-1..5)`. shadcn `accent` is a hover surface, not a brand color.
 - Shape: cards `rounded-2xl`, wells `rounded-xl`, controls `rounded-lg`, chips `rounded-full`; shadows `shadow-panel` / `shadow-raised`.
 - Sidebar: search (Ctrl/⌘K), Today (open-task count) / Overview / History / Sandboxes, skills with hours, Add a task (N). Landing is always dark (`.dark` wrapper).
-- Composition: `PageShell` + `PageHeader`; KPIs = `StatCard` in `StatGrid`; `Card` > `CardHeader` + `Well` + `CardFooter`; `EmptyState`; overlays = `Dialog` / `Sheet`.
+- Composition: `PageShell` + `PageHeader`; KPIs = `KpiPanel` / `KpiTile` (Overview) or `StatCard` in `StatGrid` (Skill insights); `Card` > `CardHeader` + `Well` + `CardFooter`; `EmptyState`; overlays = `Dialog` / `Sheet`.
 - Rules: tokens and `components/ui` only. No raw hex, no hand-rolled buttons/modals, nothing below `text-[11px]`, icon buttons need `aria-label`.
 - Motion: presets in `lib/motion.ts`; reduced motion is respected globally.
 
