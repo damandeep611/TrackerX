@@ -33,12 +33,10 @@ const CARRY_IN_LOOKBACK_DAYS = 14;
 
 const zMinutes = z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES).nullable();
 const zTitle = zText(200);
-const zNotes = zOptionalText(1000);
 
 const taskCols = {
   id: trackerTasks.id,
   title: trackerTasks.title,
-  notes: trackerTasks.notes,
   estimateMinutes: trackerTasks.estimateMinutes,
   actualMinutes: trackerTasks.actualMinutes,
   done: trackerTasks.done,
@@ -260,7 +258,6 @@ export async function updateTrackerDay(input: z.input<typeof dayPatchInput>): Pr
 const addTaskInput = z.object({
   date: zDateKey,
   title: zTitle,
-  notes: zNotes.optional(),
   estimateMinutes: zMinutes.optional(),
   actualMinutes: zMinutes.optional(),
   done: z.boolean().optional(),
@@ -291,7 +288,6 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
         dayId,
         position: index,
         title: data.title,
-        notes: data.notes ?? null,
         estimateMinutes: data.estimateMinutes ?? null,
         actualMinutes: data.actualMinutes ?? null,
         done: data.done ?? false,
@@ -314,7 +310,6 @@ const taskPatchInput = z.object({
   patch: z
     .object({
       title: zTitle.optional(),
-      notes: zNotes.optional(),
       estimateMinutes: zMinutes.optional(),
       actualMinutes: zMinutes.optional(),
       done: z.boolean().optional(),
@@ -510,9 +505,9 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
       const candidates = [
         ...carryIn.planned.map((p) => {
           const c = carriedByTitle.get(p.title.toLowerCase());
-          return { title: p.title, notes: c?.notes ?? null, estimateMinutes: p.estimateMinutes ?? c?.estimateMinutes ?? null, carried: !!c };
+          return { title: p.title, estimateMinutes: p.estimateMinutes ?? c?.estimateMinutes ?? null, carried: !!c, origin: c?.carriedFrom ?? null };
         }),
-        ...carryIn.carried.map((c) => ({ title: c.title, notes: c.notes, estimateMinutes: c.estimateMinutes, carried: true })),
+        ...carryIn.carried.map((c) => ({ title: c.title, estimateMinutes: c.estimateMinutes, carried: true, origin: c.carriedFrom })),
       ];
       for (const c of candidates) {
         const k = c.title.toLowerCase();
@@ -522,9 +517,9 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           dayId,
           position: position++,
           title: c.title,
-          notes: c.notes,
           estimateMinutes: c.estimateMinutes,
-          carriedFrom: c.carried ? carryIn.fromDate : null,
+          // Keep the first day across repeated carry-overs so "added N days ago" stays honest.
+          carriedFrom: c.carried ? (c.origin ?? carryIn.fromDate) : null,
         });
       }
       if (rows.length > 0) await tx.insert(trackerTasks).values(rows);

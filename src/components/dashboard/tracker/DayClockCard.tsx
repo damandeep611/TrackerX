@@ -154,7 +154,7 @@ export function DayClockCard({
         <div
           role="group"
           aria-label="Dial"
-          className="absolute top-3 right-3 flex items-center rounded-lg border border-border bg-card p-0.5"
+          className="absolute top-3 right-3 z-10 flex items-center rounded-lg border border-border bg-card p-0.5"
         >
           <button
             type="button"
@@ -184,7 +184,7 @@ export function DayClockCard({
           )}
         </div>
 
-        <div className="flex justify-center">
+        <div className="-mx-2 flex justify-center pt-2">
           <DayClock
             segments={segments}
             start={start}

@@ -11,15 +11,13 @@ export const MAX_AVAILABLE_MINUTES = 16 * 60;
 export interface TrackerTask {
   id: string;
   title: string;
-  /** The "Explain task" column. */
-  notes: string | null;
   estimateMinutes: number | null;
   /** Entered by hand at any time; null = not filled in yet. */
   actualMinutes: number | null;
   done: boolean;
   /** Unfinished task that should move to the next day (End of day → Carry over). */
   carry: boolean;
-  /** Date of the day this task was carried from, if any. */
+  /** Day this task was first planned, if it was carried over (kept across repeated carry-overs). */
   carriedFrom: string | null;
 }
 
@@ -83,7 +81,7 @@ export interface TrackerDaySummary {
 }
 
 export type TrackerTaskPatch = Partial<
-  Pick<TrackerTask, "title" | "notes" | "estimateMinutes" | "actualMinutes" | "done" | "carry">
+  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry">
 >;
 
 export type TrackerDayPatch = Partial<

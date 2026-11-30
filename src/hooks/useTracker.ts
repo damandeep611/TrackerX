@@ -86,7 +86,7 @@ interface Op {
   onSuccess?: (result: unknown) => void;
 }
 
-const TASK_FIELDS = ["title", "notes", "estimateMinutes", "actualMinutes", "done", "carry"] as const;
+const TASK_FIELDS = ["title", "estimateMinutes", "actualMinutes", "done", "carry"] as const;
 
 type NewTask = Omit<TrackerTask, "id"> & { index?: number };
 
@@ -179,7 +179,6 @@ export function useTrackerActions(date: string): TrackerDayActions {
     addTask: ({ title, estimateMinutes }) =>
       insertTask({
         title,
-        notes: null,
         estimateMinutes,
         actualMinutes: null,
         done: false,

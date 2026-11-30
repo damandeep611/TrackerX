@@ -46,7 +46,6 @@ export const trackerTasks = pgTable("tracker_tasks", {
     .references(() => trackerDays.id, { onDelete: "cascade" }),
   position: integer("position").notNull(),
   title: text("title").notNull(),
-  notes: text("notes"),
   estimateMinutes: integer("estimate_minutes"),
   actualMinutes: integer("actual_minutes"),
   done: boolean("done").default(false).notNull(),

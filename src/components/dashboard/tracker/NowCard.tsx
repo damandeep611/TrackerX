@@ -5,9 +5,10 @@ import { motion, useDragControls } from "motion/react";
 import { Check, CornerDownRight, GripVertical, Play, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ProgressBar } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
-import { formatShortDate, shiftDate } from "@/lib/tracker";
+import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import {
   MAX_TRACKER_TASK_MINUTES,
@@ -77,7 +78,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
           )}
         </CardHeader>
 
-        <Well className="border-dashed border-border-strong p-5 text-center">
+        <Well className="border-dashed border-border-strong p-3.5 text-center">
           <p className="text-sm text-foreground">
             {dropActive ? "Drop to start" : nextUp ? "Nothing in progress" : "All done for now"}
           </p>
@@ -105,11 +106,8 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
   const estimate = task.estimateMinutes ?? 0;
   const left = Math.max(0, estimate - actual);
 
-  const carriedLabel = task.carriedFrom
-    ? dayDate && task.carriedFrom === shiftDate(dayDate, -1)
-      ? "yesterday"
-      : formatShortDate(task.carriedFrom).split(" ")[0]
-    : null;
+  const carriedLabel = task.carriedFrom && dayDate ? daysAgoLabel(task.carriedFrom, dayDate) : null;
+  const carriedTitle = task.carriedFrom ? `Carried over · first planned ${formatShortDate(task.carriedFrom)}` : undefined;
 
   return (
     <div ref={ref}>
@@ -134,24 +132,12 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
       >
         <Card
           className={cn(
-            "border-brand/40 shadow-[0_0_0_3px_color-mix(in_oklch,var(--brand)_6%,transparent),0_0_28px_-10px_color-mix(in_oklch,var(--brand)_50%,transparent)]",
+            "border-brand/30",
             dropActive && "ring-2 ring-brand/50"
           )}
         >
-          <CardHeader>
-            <CardTitle>{dropActive ? "Drop to swap" : "Now"}</CardTitle>
-            {!readOnly && (
-              <CardAction>
-                <Button type="button" variant="ghost" size="xs" onClick={onRelease}>
-                  <Undo2 className="size-3.5" aria-hidden />
-                  Back to Up next
-                </Button>
-              </CardAction>
-            )}
-          </CardHeader>
-
-          <Well className="p-4 sm:p-5">
-            <div className="flex flex-wrap items-center gap-2">
+          <Well className="space-y-2 px-3 py-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
               {!readOnly && (
                 <button
                   type="button"
@@ -165,46 +151,29 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
                   <GripVertical className="size-4" aria-hidden />
                 </button>
               )}
-              <h2 className="text-xl font-semibold tracking-tight text-foreground">{task.title}</h2>
+              <span className="shrink-0 text-[11px] font-medium tracking-wider text-brand uppercase">
+                {dropActive ? "Drop to swap" : "Now"}
+              </span>
+              <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{task.title}</h2>
               {carriedLabel && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning">
+                <span
+                  title={carriedTitle}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                >
                   <CornerDownRight className="size-3" aria-hidden />
-                  from {carriedLabel}
+                  added {carriedLabel}
                 </span>
               )}
-            </div>
-
-            {task.notes && <p className="mt-1 text-sm text-muted-foreground">{task.notes}</p>}
-
-            <div className="mt-4 flex flex-wrap items-center gap-3.5">
-              <div className="min-w-[16rem] flex-1 space-y-1.5">
-                <div className="tabular flex items-center justify-between text-xs text-muted-foreground">
-                  <span>
-                    <span className="font-medium text-foreground">
-                      {actual > 0 ? formatDuration(actual) : "0m"}
-                    </span>
-                    {estimate > 0 ? ` of ${formatDuration(estimate)}` : " logged"}
-                  </span>
-                  {estimate > 0 && (
-                    <span>{left > 0 ? `${formatDuration(left)} left` : "0m left"}</span>
-                  )}
-                </div>
-                <ProgressBar
-                  value={actual}
-                  max={estimate > 0 ? estimate : Math.max(actual, 1)}
-                  label={`Progress on ${task.title}`}
-                />
-              </div>
 
               {!readOnly && (
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   {QUICK_ADD.map((item) => (
                     <Button
                       key={item.minutes}
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="secondary"
-                      className="tabular rounded-full"
+                      className="tabular rounded-full px-2.5"
                       onClick={() =>
                         onUpdate({
                           actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, actual + item.minutes),
@@ -214,12 +183,40 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
                       {item.label}
                     </Button>
                   ))}
-                  <Button type="button" size="sm" onClick={() => onUpdate({ done: true })}>
+                  <Button type="button" size="xs" onClick={() => onUpdate({ done: true })}>
                     <Check />
                     Done
                   </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="Back to Up next"
+                        onClick={onRelease}
+                      >
+                        <Undo2 aria-hidden />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Back to Up next</TooltipContent>
+                  </Tooltip>
                 </div>
               )}
+            </div>
+
+            <div className="tabular flex items-center gap-3 text-xs text-muted-foreground">
+              <span className="shrink-0">
+                <span className="font-medium text-foreground">{actual > 0 ? formatDuration(actual) : "0m"}</span>
+                {estimate > 0 ? ` of ${formatDuration(estimate)}` : " logged"}
+              </span>
+              <ProgressBar
+                value={actual}
+                max={estimate > 0 ? estimate : Math.max(actual, 1)}
+                label={`Progress on ${task.title}`}
+                className="flex-1"
+              />
+              {estimate > 0 && <span className="shrink-0">{left > 0 ? `${formatDuration(left)} left` : "0m left"}</span>}
             </div>
           </Well>
         </Card>

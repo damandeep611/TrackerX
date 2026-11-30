@@ -1,6 +1,8 @@
 "use client";
 
-import { DIAL_SPAN, minuteToAngle, type ClockSegment, type DialMode } from "@/lib/day-clock";
+import { DIAL_SPAN, formatClock, minuteToAngle, type ClockSegment, type DialMode } from "@/lib/day-clock";
+import { formatDuration } from "@/lib/duration";
+import { cn } from "@/lib/utils";
 
 type DayClockProps = {
   segments: ClockSegment[];
@@ -15,17 +17,30 @@ type DayClockProps = {
   ariaLabel: string;
 };
 
-const CX = 140;
-const CY = 140;
+/*
+ * The ring is drawn in SVG; every piece of text (window start/end, the now
+ * pill, the few hour numbers, the centre) is HTML placed over it by
+ * percentage, so it stays crisp and never scales below 11px.
+ */
+const VW = 380;
+const VH = 300;
+const CX = 190;
+const CY = 150;
 const R = 94;
-const STROKE = 16;
+const STROKE = 14;
+
+/** Hour numbers closer than this (degrees) to a time stamp are hidden. */
+const LABEL_CLEARANCE = 32;
 
 function polar(angleDeg: number, radius: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
-  return {
-    x: CX + radius * Math.cos(rad),
-    y: CY + radius * Math.sin(rad),
-  };
+  return { x: CX + radius * Math.cos(rad), y: CY + radius * Math.sin(rad) };
+}
+
+/** Position over the SVG box in % (the box scales with the card). */
+function place(angleDeg: number, radius: number) {
+  const p = polar(angleDeg, radius);
+  return { left: `${(p.x / VW) * 100}%`, top: `${(p.y / VH) * 100}%`, x: p.x };
 }
 
 function arcPath(m1: number, m2: number, mode: DialMode, radius = R): string {
@@ -33,26 +48,57 @@ function arcPath(m1: number, m2: number, mode: DialMode, radius = R): string {
   const clamped = Math.min(Math.max(m2 - m1, 0), span - 0.1);
   const a1 = minuteToAngle(m1, mode);
   const sweep = (clamped / span) * 360;
-  const a2 = a1 + sweep;
   const p1 = polar(a1, radius);
-  const p2 = polar(a2, radius);
+  const p2 = polar(a1 + sweep, radius);
   const largeArc = sweep > 180 ? 1 : 0;
   return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
 }
 
-const LABELS_24H = [
-  { angle: 0, text: "00" },
-  { angle: 90, text: "06" },
-  { angle: 180, text: "12" },
-  { angle: 270, text: "18" },
-];
+function angleGap(a: number, b: number): number {
+  return Math.abs(((((a - b) % 360) + 540) % 360) - 180);
+}
 
-const LABELS_12H = [
-  { angle: 0, text: "12" },
-  { angle: 90, text: "3" },
-  { angle: 180, text: "6" },
-  { angle: 270, text: "9" },
-];
+const QUARTERS: Record<DialMode, { angle: number; text: string }[]> = {
+  "24h": [
+    { angle: 0, text: "00" },
+    { angle: 90, text: "06" },
+    { angle: 180, text: "12" },
+    { angle: 270, text: "18" },
+  ],
+  "12h": [
+    { angle: 0, text: "12" },
+    { angle: 90, text: "3" },
+    { angle: 180, text: "6" },
+    { angle: 270, text: "9" },
+  ],
+};
+
+/** Colour by state: green done, blue in progress, grey planned, amber past the window. */
+function segmentStyle(seg: ClockSegment, isPast: boolean): { stroke: string; opacity: number } {
+  if (seg.over) return { stroke: "var(--warning)", opacity: seg.kind === "logged" ? 1 : 0.45 };
+  if (seg.kind === "planned") return { stroke: "var(--muted-foreground)", opacity: isPast ? 0.3 : 0.45 };
+  return { stroke: seg.done ? "var(--success)" : "var(--brand)", opacity: 1 };
+}
+
+/** A time label just outside the ring, pushed away from the dial so it never covers it. */
+function Stamp({ angle, time, caption }: { angle: number; time: string; caption: string }) {
+  const pos = place(angle, R + 30);
+  const side = pos.x > CX + 12 ? "right" : pos.x < CX - 12 ? "left" : "middle";
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute flex -translate-y-1/2 flex-col leading-tight whitespace-nowrap",
+        side === "right" && "items-start",
+        side === "left" && "-translate-x-full items-end",
+        side === "middle" && "-translate-x-1/2 items-center"
+      )}
+      style={{ left: pos.left, top: pos.top }}
+    >
+      <span className="tabular text-[13px] font-medium text-foreground">{time}</span>
+      <span className="text-[11px] text-muted-foreground">{caption}</span>
+    </span>
+  );
+}
 
 export function DayClock({
   segments,
@@ -76,142 +122,91 @@ export function DayClock({
         : nowMinute
       : null;
 
+  const startAngle = minuteToAngle(start, mode);
+  const endAngle = minuteToAngle(windowEnd, mode);
+  const nowAngle = effectiveNow !== null ? minuteToAngle(effectiveNow, mode) : null;
+  // A full 12h window on the 12h dial starts and ends at the same spot: one stamp says both.
+  const sameSpot = showWindow && angleGap(startAngle, endAngle) < 24;
+
+  const stampAngles = [
+    ...(showWindow ? [startAngle, endAngle] : []),
+    ...(nowAngle !== null ? [nowAngle] : []),
+  ];
+  const hourLabels = QUARTERS[mode].filter(({ angle }) =>
+    stampAngles.every((a) => angleGap(angle, a) >= LABEL_CLEARANCE)
+  );
+
   const tickCount = mode === "24h" ? 24 : 12;
-  const majorMod = mode === "24h" ? 6 : 3;
-  const labels = mode === "24h" ? LABELS_24H : LABELS_12H;
+  const hasOver = segments.some((s) => s.over);
+  const pill = nowAngle !== null ? place(nowAngle, R + 34) : null;
 
   return (
-    <svg
-      viewBox="0 0 280 280"
-      className="w-full max-w-[280px]"
-      role="img"
-      aria-label={ariaLabel}
-    >
-      <g aria-hidden="true">
-        {/* 1. Track */}
-        <circle cx={CX} cy={CY} r={R} stroke="var(--surface-3)" strokeWidth={STROKE} fill="none" />
+    <div className="w-full max-w-[380px]">
+      <div className="relative" role="img" aria-label={ariaLabel}>
+        <svg viewBox={`0 0 ${VW} ${VH}`} className="block h-auto w-full" aria-hidden="true">
+          <circle cx={CX} cy={CY} r={R} stroke="var(--surface-3)" strokeWidth={STROKE} fill="none" />
 
-        {/* 2. Window */}
-        {showWindow && (
-          <>
+          {showWindow && (
             <path
-              d={arcPath(start, windowEnd, mode)}
-              stroke="color-mix(in oklch, var(--brand) 7%, transparent)"
-              strokeWidth={30}
+              d={arcPath(start, windowEnd, mode, R + 13)}
+              stroke="var(--muted-foreground)"
+              strokeOpacity={0.6}
+              strokeWidth={2}
               strokeLinecap="round"
               fill="none"
             />
-            <path
-              d={arcPath(start, windowEnd, mode)}
-              stroke="color-mix(in oklch, var(--brand) 16%, transparent)"
-              strokeWidth={STROKE}
-              fill="none"
-            />
-          </>
-        )}
+          )}
 
-        {/* 3. Segments */}
-        {segments.map((seg, i) => {
-          const s1 = seg.from + 3;
-          const s2 = seg.to - 3;
-          if (s2 - s1 < 7) return null;
-
-          let stroke = "var(--brand)";
-          let strokeOpacity = 1;
-          if (isPast && seg.kind === "planned") {
-            stroke = "var(--border-strong)";
-            strokeOpacity = 1;
-          } else if (seg.kind === "logged" && !seg.over) {
-            stroke = "var(--brand)";
-            strokeOpacity = 1;
-          } else if (seg.kind === "planned" && !seg.over) {
-            stroke = "var(--brand)";
-            strokeOpacity = 0.3;
-          } else if (seg.kind === "logged" && seg.over) {
-            stroke = "var(--warning)";
-            strokeOpacity = 1;
-          } else {
-            stroke = "var(--warning)";
-            strokeOpacity = 0.45;
-          }
-
-          return (
-            <path
-              key={i}
-              d={arcPath(s1, s2, mode)}
-              stroke={stroke}
-              strokeOpacity={strokeOpacity}
-              strokeWidth={STROKE}
-              strokeLinecap="round"
-              fill="none"
-            />
-          );
-        })}
-
-        {/* 4. Window edges */}
-        {showWindow &&
-          [start, windowEnd].map((m, idx) => {
-            const a = minuteToAngle(m, mode);
-            const p1 = polar(a, R - 11);
-            const p2 = polar(a, R + 11);
+          {Array.from({ length: tickCount }, (_, i) => {
+            const a = (i / tickCount) * 360;
+            const p1 = polar(a, R + 9);
+            const p2 = polar(a, R + 12);
             return (
-              <line
-                key={idx}
-                x1={p1.x}
-                y1={p1.y}
-                x2={p2.x}
-                y2={p2.y}
-                stroke="var(--brand)"
-                strokeWidth={2}
+              <line key={i} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="var(--border-strong)" strokeWidth={1.5} />
+            );
+          })}
+
+          {segments.map((seg, i) => {
+            const s1 = seg.from + 3;
+            const s2 = seg.to - 3;
+            if (s2 - s1 < 7) return null;
+            const { stroke, opacity } = segmentStyle(seg, isPast);
+            return (
+              <path
+                key={i}
+                d={arcPath(s1, s2, mode)}
+                stroke={stroke}
+                strokeOpacity={opacity}
+                strokeWidth={STROKE}
+                strokeLinecap="round"
+                fill="none"
               />
             );
           })}
 
-        {/* 5. Hour ticks */}
-        {Array.from({ length: tickCount }, (_, i) => {
-          const major = i % majorMod === 0;
-          const a = (i / tickCount) * 360;
-          const p1 = polar(a, R + 13);
-          const p2 = polar(a, major ? R + 19 : R + 16);
-          return (
-            <line
-              key={i}
-              x1={p1.x}
-              y1={p1.y}
-              x2={p2.x}
-              y2={p2.y}
-              stroke={major ? "var(--subtle-foreground)" : "var(--border-strong)"}
-              strokeWidth={major ? 2 : 1.5}
-            />
-          );
-        })}
+          {showWindow &&
+            [startAngle, endAngle].map((a, idx) => {
+              const p1 = polar(a, R - 11);
+              const p2 = polar(a, R + 15);
+              return (
+                <line
+                  key={idx}
+                  x1={p1.x}
+                  y1={p1.y}
+                  x2={p2.x}
+                  y2={p2.y}
+                  stroke="var(--foreground)"
+                  strokeOpacity={0.8}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                />
+              );
+            })}
 
-        {/* 6. Labels */}
-        {labels.map(({ angle, text }) => {
-          const p = polar(angle, R + 32);
-          return (
-            <text
-              key={text}
-              x={p.x}
-              y={p.y}
-              textAnchor="middle"
-              dominantBaseline="central"
-              fontSize={11}
-              fill="var(--muted-foreground)"
-              className="font-mono"
-            >
-              {text}
-            </text>
-          );
-        })}
-
-        {/* 7. Now hand */}
-        {effectiveNow !== null && (
-          <>
-            {(() => {
-              const a = minuteToAngle(effectiveNow, mode);
-              const inner = polar(a, R - 24);
-              const outer = polar(a, R + 14);
+          {nowAngle !== null &&
+            (() => {
+              const inner = polar(nowAngle, R - 26);
+              const outer = polar(nowAngle, R + 18);
               return (
                 <>
                   <line
@@ -227,30 +222,70 @@ export function DayClock({
                 </>
               );
             })()}
-          </>
-        )}
+        </svg>
 
-        {/* 8. Center text */}
-        <text
-          x={CX}
-          y={CY - 4}
-          textAnchor="middle"
-          fontSize={28}
-          fill="var(--foreground)"
-          className="font-mono font-medium"
-        >
-          {centerValue}
-        </text>
-        <text
-          x={CX}
-          y={CY + 18}
-          textAnchor="middle"
-          fontSize={12}
-          fill="var(--muted-foreground)"
-        >
-          {centerLabel}
-        </text>
-      </g>
-    </svg>
+        <div aria-hidden="true">
+          {hourLabels.map(({ angle, text }) => {
+            const pos = place(angle, R + 24);
+            return (
+              <span
+                key={text}
+                className="tabular pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-xs text-subtle-foreground"
+                style={{ left: pos.left, top: pos.top }}
+              >
+                {text}
+              </span>
+            );
+          })}
+
+          {showWindow && available !== null && (
+            <>
+              <Stamp
+                angle={startAngle}
+                time={formatClock(start, mode)}
+                caption={sameSpot ? `start · end ${formatClock(windowEnd, mode)}` : "start"}
+              />
+              {!sameSpot && (
+                <Stamp
+                  angle={endAngle}
+                  time={formatClock(windowEnd, mode)}
+                  caption={`end · ${formatDuration(available)}`}
+                />
+              )}
+            </>
+          )}
+
+          {pill && effectiveNow !== null && (
+            <span
+              className="tabular pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground px-2 py-0.5 text-xs font-medium whitespace-nowrap text-background"
+              style={{ left: pill.left, top: pill.top }}
+            >
+              {formatClock(effectiveNow, mode)}
+            </span>
+          )}
+
+          <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5">
+            <span className="tabular text-[26px] leading-none font-medium text-foreground">{centerValue}</span>
+            <span className="text-xs text-muted-foreground">{centerLabel}</span>
+          </div>
+        </div>
+      </div>
+
+      <ul className="mt-1 flex flex-wrap justify-center gap-x-3.5 gap-y-1" aria-label="Legend">
+        <LegendItem color="var(--success)" label="Done" />
+        <LegendItem color="var(--brand)" label="In progress" />
+        <LegendItem color="color-mix(in oklch, var(--muted-foreground) 45%, transparent)" label="Planned" />
+        {hasOver && <LegendItem color="var(--warning)" label="Past your window" />}
+      </ul>
+    </div>
+  );
+}
+
+function LegendItem({ color, label }: { color: string; label: string }) {
+  return (
+    <li className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+      <span aria-hidden className="size-2 rounded-full" style={{ background: color }} />
+      {label}
+    </li>
   );
 }

@@ -9,6 +9,8 @@ export type ClockSegment = {
   from: number;
   to: number;
   kind: "logged" | "planned";
+  /** Logged time that belongs to a finished task (planned time is never done). */
+  done: boolean;
   over: boolean;
 };
 
@@ -22,13 +24,13 @@ export function buildClockSegments(
   start: number,
   available: number | null
 ): ClockSegment[] {
-  const raw: Array<{ from: number; to: number; kind: "logged" | "planned" }> = [];
+  const raw: Array<{ from: number; to: number; kind: "logged" | "planned"; done: boolean }> = [];
   let cursor = start;
 
   for (const t of tasks) {
     const actual = t.actualMinutes ?? 0;
     if (actual > 0) {
-      raw.push({ from: cursor, to: cursor + actual, kind: "logged" });
+      raw.push({ from: cursor, to: cursor + actual, kind: "logged", done: t.done });
       cursor += actual;
     }
   }
@@ -37,7 +39,7 @@ export function buildClockSegments(
     if (t.done) continue;
     const rest = Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
     if (rest > 0) {
-      raw.push({ from: cursor, to: cursor + rest, kind: "planned" });
+      raw.push({ from: cursor, to: cursor + rest, kind: "planned", done: false });
       cursor += rest;
     }
   }
@@ -54,8 +56,8 @@ export function buildClockSegments(
     } else if (seg.from >= windowEnd) {
       out.push({ ...seg, over: true });
     } else {
-      out.push({ from: seg.from, to: windowEnd, kind: seg.kind, over: false });
-      out.push({ from: windowEnd, to: seg.to, kind: seg.kind, over: true });
+      out.push({ ...seg, to: windowEnd, over: false });
+      out.push({ ...seg, from: windowEnd, over: true });
     }
   }
   return out;

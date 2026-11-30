@@ -112,6 +112,19 @@ export function formatShortDate(key: string): string {
   });
 }
 
+/** Whole days from `from` to `to` (date keys); positive when `from` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** "today", "yesterday", "3 days ago" (or "1d ago" / "3d ago" when `short`), counted back from `ref`. */
+export function daysAgoLabel(from: string, ref: string, short = false): string {
+  const n = daysBetween(from, ref);
+  if (n <= 0) return "today";
+  if (short) return `${n}d ago`;
+  return n === 1 ? "yesterday" : `${n} days ago`;
+}
+
 /** "Today", "Yesterday", "Tomorrow" or "Mon 17 Nov". */
 export function relativeDayLabel(key: string, today: string): string {
   if (key === today) return "Today";

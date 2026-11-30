@@ -30,14 +30,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
-import { formatShortDate } from "@/lib/tracker";
+import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import type { TrackerDayActions, TrackerTask } from "@/types/tracker";
 import { DurationField, InlineText } from "./fields";
 
-/** Desktop columns: # / grip · check · task · est / actual · menu. */
-const GRID =
-  "sm:grid sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_1.75rem] sm:items-start sm:gap-x-1.5";
+/**
+ * Desktop columns: # / grip · check · task · est / actual · actions.
+ * The actions column holds ⋯, or ▶ + ⋯ when tasks can be started from the list.
+ * Every cell centres on the first 28px line (h-7) so the row reads as one line.
+ */
+const GRID_BASE = "sm:grid sm:items-start sm:gap-x-1.5";
+const GRID_ONE_ACTION = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_1.75rem]");
+const GRID_TWO_ACTIONS = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_3.625rem]");
+
+/** Row actions show on hover/focus where there is hover, and always on touch. */
+const REVEAL_ON_HOVER =
+  "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 data-[state=open]:opacity-100";
 
 /**
  * The day's tasks, in your order. Edit any cell in place, drag the number
@@ -56,6 +65,7 @@ export function TaskTable({
   defaultCollapsed = false,
   headerRight,
   emptyText = "No tasks were planned this day.",
+  dayDate,
   onMakeCurrent,
   cardRef,
   cardClassName,
@@ -75,6 +85,8 @@ export function TaskTable({
   defaultCollapsed?: boolean;
   headerRight?: ReactNode;
   emptyText?: string;
+  /** The day shown; carried tasks count "added N days ago" from it. */
+  dayDate?: string;
   onMakeCurrent?: (taskId: string) => void;
   cardRef?: Ref<HTMLDivElement>;
   cardClassName?: string;
@@ -85,6 +97,8 @@ export function TaskTable({
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const preDragOrderRef = useRef<string[] | null>(null);
   const done = tasks.filter((t) => t.done).length;
+  const twoActions = !readOnly && !!onMakeCurrent;
+  const grid = twoActions ? GRID_TWO_ACTIONS : GRID_ONE_ACTION;
 
   const move = (id: string, by: -1 | 1) => {
     if (!reorderable) return;
@@ -114,6 +128,9 @@ export function TaskTable({
           task={task}
           index={i}
           count={tasks.length}
+          grid={grid}
+          twoActions={twoActions}
+          dayDate={dayDate}
           readOnly={readOnly}
           reorderable={reorderable}
           onUpdate={(patch) => actions.updateTask(task.id, patch)}
@@ -177,7 +194,7 @@ export function TaskTable({
               <div
                 aria-hidden
                 className={cn(
-                  GRID,
+                  grid,
                   "hidden px-2 pt-1 pb-2 text-[11px] font-medium text-subtle-foreground sm:grid"
                 )}
               >
@@ -204,7 +221,7 @@ export function TaskTable({
             )}
 
             {!readOnly && showAdd && (
-              <AddTaskRow onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />
+              <AddTaskRow grid={grid} onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />
             )}
             {(readOnly || !showAdd) && tasks.length === 0 && (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
@@ -228,6 +245,9 @@ function TaskRow({
   task,
   index,
   count,
+  grid,
+  twoActions,
+  dayDate,
   readOnly,
   reorderable,
   onUpdate,
@@ -242,6 +262,9 @@ function TaskRow({
   task: TrackerTask;
   index: number;
   count: number;
+  grid: string;
+  twoActions: boolean;
+  dayDate?: string;
   readOnly?: boolean;
   reorderable: boolean;
   onUpdate: (patch: Partial<TrackerTask>) => void;
@@ -288,13 +311,13 @@ function TaskRow({
   };
 
   const rowClassName = cn(
-    "group relative rounded-lg px-2 py-2 transition-[background-color,box-shadow] duration-150",
+    "group relative rounded-lg px-2 py-1 transition-[background-color,box-shadow] duration-150",
     "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
     dragging && "z-10 bg-card shadow-raised ring-1 ring-border-strong dark:bg-surface-3"
   );
 
   const rowContent = (
-    <div className={cn(GRID, "flex flex-wrap items-start gap-x-2 gap-y-1")}>
+    <div className={cn(grid, "flex flex-wrap items-start gap-x-2 gap-y-1")}>
       {/* Number; becomes the drag handle on hover. */}
       {reorderable ? (
         <button
@@ -308,7 +331,7 @@ function TaskRow({
           }}
           aria-label={`Drag to reorder ${task.title}`}
           className={cn(
-            "relative mt-1 hidden h-6 w-6 shrink-0 items-center justify-center rounded-md text-subtle-foreground sm:flex",
+            "relative hidden h-7 w-6 shrink-0 items-center justify-center rounded-md text-subtle-foreground sm:flex",
             !readOnly && "cursor-grab touch-none hover:bg-surface-3 active:cursor-grabbing"
           )}
         >
@@ -329,7 +352,7 @@ function TaskRow({
         <span
           aria-hidden
           className={cn(
-            "tabular mt-1 hidden h-6 w-6 shrink-0 items-center justify-center text-xs text-subtle-foreground sm:flex",
+            "tabular hidden h-7 w-6 shrink-0 items-center justify-center text-xs text-subtle-foreground sm:flex",
             task.done && "opacity-60"
           )}
         >
@@ -344,13 +367,13 @@ function TaskRow({
           onToggle={() => onUpdate({ done: !task.done })}
         />
 
-        {/* Task + explanation. */}
+        {/* Task title (one line; titles run 80% of body size to keep the list compact). */}
         <motion.div
-          className="min-w-0 flex-1 pr-7 sm:pr-0"
+          className={cn("min-w-0 flex-1 sm:pr-0", twoActions ? "pr-16" : "pr-9")}
           animate={{ opacity: task.done ? 0.55 : 1 }}
           transition={{ duration: duration.slow, ease: ease.out }}
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-h-7 min-w-0 items-center gap-2">
             <InlineText
               value={task.title}
               onCommit={(title) => onUpdate({ title })}
@@ -359,34 +382,20 @@ function TaskRow({
               maxLength={200}
               aria-label="Task"
               className={cn(
-                "text-sm font-medium text-foreground",
+                "truncate text-[11.5px] font-medium text-foreground",
                 task.done && "text-muted-foreground"
               )}
             />
             {task.carriedFrom && (
               <span
-                title={`Carried over from ${formatShortDate(task.carriedFrom)}`}
+                title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}
                 className="hidden shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground sm:inline-flex"
               >
                 <CornerDownRight className="size-3" aria-hidden />
-                {formatShortDate(task.carriedFrom).split(" ")[0]}
+                {dayDate ? daysAgoLabel(task.carriedFrom, dayDate, true) : formatShortDate(task.carriedFrom)}
               </span>
             )}
           </div>
-          <InlineText
-            value={task.notes}
-            onCommit={(notes) => onUpdate({ notes: notes || null })}
-            multiline
-            readOnly={readOnly}
-            maxLength={1000}
-            placeholder="Add details…"
-            aria-label="Details"
-            className={cn(
-              "mt-0.5 text-[13px] leading-relaxed text-muted-foreground",
-              !task.notes && "sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100",
-              readOnly && !task.notes && "hidden"
-            )}
-          />
         </motion.div>
 
         {/* Times: "est / actual" in one column; under the title on phones. */}
@@ -426,7 +435,7 @@ function TaskRow({
         </div>
 
         {!readOnly && (
-          <div className="absolute top-2 right-1.5 flex items-center gap-0.5 sm:static sm:mt-0.5">
+          <div className="absolute top-1 right-1.5 flex items-center justify-end gap-0.5 sm:static">
             {onMakeCurrent && (
               <Button
                 type="button"
@@ -434,7 +443,7 @@ function TaskRow({
                 variant="ghost"
                 aria-label={`Start ${task.title}`}
                 onClick={onMakeCurrent}
-                className="opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+                className={REVEAL_ON_HOVER}
               >
                 <Play className="size-3.5" aria-hidden />
               </Button>
@@ -528,7 +537,7 @@ function DoneToggle({
       disabled={disabled}
       onClick={onToggle}
       className={cn(
-        "relative mt-1 flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-colors duration-200 focus-visible:ring-[3px] focus-visible:ring-ring sm:mx-auto",
+        "relative mt-[5px] flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-colors duration-200 focus-visible:ring-[3px] focus-visible:ring-ring sm:mx-auto",
         done
           ? "border-success bg-success text-white"
           : "border-border-strong bg-transparent enabled:hover:border-success/70 enabled:hover:bg-success-soft",
@@ -578,7 +587,7 @@ function RowMenu({
           size="icon-xs"
           variant="ghost"
           aria-label={`More actions for ${task.title}`}
-          className="sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 data-[state=open]:opacity-100"
+          className={REVEAL_ON_HOVER}
         >
           <MoreHorizontal />
         </Button>
@@ -622,10 +631,12 @@ function RowMenu({
 export const ADD_TASK_INPUT_ID = "tracker-add-task";
 
 function AddTaskRow({
+  grid,
   onAdd,
   first,
   autoFocus,
 }: {
+  grid: string;
   onAdd: TrackerDayActions["addTask"];
   first: boolean;
   autoFocus?: boolean;
@@ -656,7 +667,7 @@ function AddTaskRow({
         submit();
       }}
       className={cn(
-        GRID,
+        grid,
         "mt-1 flex items-center gap-2 rounded-lg border border-dashed border-border-strong/60 px-2 py-1.5 transition-colors",
         "focus-within:border-solid focus-within:border-border-strong focus-within:bg-card dark:focus-within:bg-surface-3/40"
       )}
@@ -675,7 +686,7 @@ function AddTaskRow({
         maxLength={200}
         placeholder={first ? "What's the first thing today?" : "Add a task…"}
         aria-label="New task"
-        className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle-foreground sm:col-span-2"
+        className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground sm:col-span-2"
       />
       <DurationField
         key={round}
@@ -695,7 +706,7 @@ function AddTaskRow({
         variant="ghost"
         disabled={!title.trim()}
         aria-label="Add task"
-        className="disabled:opacity-0"
+        className="sm:justify-self-end disabled:opacity-0"
       >
         <CornerDownLeft />
       </Button>

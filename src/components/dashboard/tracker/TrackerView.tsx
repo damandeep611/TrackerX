@@ -127,6 +127,12 @@ export function TrackerView({
           aria-busy={loading || undefined}
           className={cn("space-y-5 transition-opacity duration-200", loading && "pointer-events-none opacity-60")}
         >
+          <ReminderNote
+            value={day.reminder}
+            readOnly={readOnly}
+            onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
+          />
+
           {!isToday && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-2">
@@ -204,6 +210,7 @@ export function TrackerView({
                     />
 
                     <TaskTable
+                      dayDate={day.date}
                       cardRef={upNextRef}
                       cardClassName={cn(dropOnUpNext && "ring-2 ring-brand/50")}
                       title="Up next"
@@ -244,6 +251,7 @@ export function TrackerView({
 
                     {done.length > 0 && (
                       <TaskTable
+                        dayDate={day.date}
                         title="Done"
                         tasks={done}
                         readOnly={readOnly}
@@ -302,11 +310,6 @@ export function TrackerView({
                 readOnly={readOnly}
                 actions={actions}
                 nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
-              />
-              <ReminderNote
-                value={day.reminder}
-                readOnly={readOnly}
-                onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
               />
             </div>
           </div>
