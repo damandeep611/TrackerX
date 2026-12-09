@@ -2,9 +2,9 @@
 
 import { forwardRef, useRef } from "react";
 import { motion, useDragControls } from "motion/react";
-import { Check, CornerDownRight, GripVertical, Play, Undo2 } from "lucide-react";
+import { Check, CornerDownRight, GripVertical, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Card, Well } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ProgressBar } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
@@ -18,12 +18,12 @@ import {
 
 export type NowCardProps = {
   task: TrackerTask | null;
-  nextUp: TrackerTask | null;
+  /** Up next has tasks (otherwise the empty card says "All done for now"). */
+  hasOpenTasks: boolean;
   dayDate?: string;
   readOnly: boolean;
   dropActive: boolean;
   onUpdate: (patch: TrackerTaskPatch) => void;
-  onStart: (taskId: string) => void;
   onRelease: () => void;
   onDragOut?: (point: { x: number; y: number } | null) => void;
   onDragOutEnd?: (point: { x: number; y: number }) => void;
@@ -49,12 +49,11 @@ function pointerPoint(event: MouseEvent | TouchEvent | PointerEvent): { x: numbe
 export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard(
   {
     task,
-    nextUp,
+    hasOpenTasks,
     dayDate,
     readOnly,
     dropActive,
     onUpdate,
-    onStart,
     onRelease,
     onDragOut,
     onDragOutEnd,
@@ -65,38 +64,32 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
   const draggingRef = useRef(false);
 
   if (!task) {
+    // Empty: one quiet line in a dashed drop zone, about the height of a filled Now card.
+    const hint = dropActive
+      ? "Drop to start"
+      : !hasOpenTasks
+        ? "All done for now"
+        : readOnly
+          ? "Nothing in progress"
+          : "Drag a task here, or press ▶ to start one";
     return (
       <Card ref={ref} className={cn(dropActive && "ring-2 ring-brand/50")}>
-        <CardHeader>
-          <CardTitle>Now</CardTitle>
-          {!readOnly && (
-            <CardAction>
-              <span className="text-xs text-muted-foreground">
-                Drag a task here or press ▶ to start it
-              </span>
-            </CardAction>
+        <Well
+          className={cn(
+            "flex min-h-[4.25rem] items-center gap-2 border-dashed border-border-strong px-3 py-2.5 transition-colors",
+            dropActive && "border-brand/60 bg-brand-soft"
           )}
-        </CardHeader>
-
-        <Well className="border-dashed border-border-strong p-3.5 text-center">
-          <p className="text-sm text-foreground">
-            {dropActive ? "Drop to start" : nextUp ? "Nothing in progress" : "All done for now"}
+        >
+          <span className="shrink-0 text-[11px] font-medium tracking-wider text-subtle-foreground uppercase">
+            Now
+          </span>
+          <p className={cn("min-w-0 flex-1 text-center text-sm", dropActive ? "text-foreground" : "text-muted-foreground")}>
+            {hint}
           </p>
-          {nextUp && !dropActive && (
-            <p className="mt-1 text-xs text-muted-foreground">Pick what you&apos;re working on next.</p>
-          )}
-          {nextUp && !readOnly && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="mt-3 max-w-full"
-              onClick={() => onStart(nextUp.id)}
-            >
-              <Play className="size-3.5" aria-hidden />
-              <span className="truncate">Start &ldquo;{nextUp.title}&rdquo;</span>
-            </Button>
-          )}
+          {/* Balances the label so the hint sits in the middle. */}
+          <span aria-hidden className="invisible shrink-0 text-[11px] font-medium tracking-wider uppercase">
+            Now
+          </span>
         </Well>
       </Card>
     );

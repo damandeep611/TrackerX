@@ -164,7 +164,6 @@ export function TrackerView({
                 const open = day.tasks.filter((t) => !t.done);
                 const current = open.find((t) => t.id === day.currentTaskId) ?? null;
                 const rest = open.filter((t) => t.id !== current?.id);
-                const nextUp = rest[0] ?? null;
                 const done = day.tasks.filter((t) => t.done);
                 const nextDayLabel = relativeDayLabel(shiftDate(day.date, 1), today);
 
@@ -190,12 +189,11 @@ export function TrackerView({
                     <NowCard
                       ref={nowRef}
                       task={current}
-                      nextUp={nextUp}
+                      hasOpenTasks={rest.length > 0}
                       dayDate={day.date}
                       readOnly={readOnly}
                       dropActive={dropOnNow}
                       onUpdate={(patch) => current && actions.updateTask(current.id, patch)}
-                      onStart={(id) => actions.setCurrent(id)}
                       onRelease={() => actions.setCurrent(null)}
                       onDragOut={(pt) => {
                         const over = pointIn(pt, upNextRef.current);

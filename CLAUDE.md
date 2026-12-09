@@ -3,7 +3,7 @@
 Personal app for putting in hours and seeing honest progress.
 - **Skills**: tasks (To do / Doing / Done) with quick time logs toward an hour target. Each skill has an icon + color (round badge).
 - **Sandboxes**: deep-work projects with an hour target. Detail page has two tabs: Overview (progress card with named 20h milestone markers + Log a session on top, recent sessions + monthly hours calendar below) and History (every session grouped by month, with a month index).
-- **Tracker** (`/dashboard/tracker`): the daily plan. Header → "Note to self" row (`ReminderNote`) → Now (compact, two lines) / Up next / Done / Wrap up with current-task pinning; right rail = 24h/12h dial (`DayClockCard`). End-of-day review, carry-over into the next day. Task rows are one line (title, est / actual, ▶ ⋯); there is no task details field. History = the day timeline grouped by week.
+- **Tracker** (`/dashboard/tracker`): the daily plan. Header → "Note to self" row (`ReminderNote`) → Now (compact, two lines; empty = one-line dashed drop zone) / Up next / Done / Wrap up with current-task pinning; right rail = 24h/12h dial (`DayClockCard`). End-of-day review, carry-over into the next day. Task rows are one line (title, est / actual, ▶ ⋯); there is no task details field. History = the day timeline grouped by week.
 - **Overview** (`/dashboard`): tracker KPIs (`KpiPanel` / `KpiTile`), hours per day, a 13-week heatmap (Hours / Plan), then skills.
 
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
