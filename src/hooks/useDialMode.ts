@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import type { DialMode } from "@/lib/day-clock";
 
 const STORAGE_KEY = "clockeden.dialMode";
+/** Fired on window when any component changes the mode, so every user of the hook follows. */
+const CHANGE_EVENT = "clockeden:dial-mode";
 
 /**
- * Persisted dial mode ("24h" | "12h") in localStorage.
+ * Persisted dial mode ("24h" | "12h") in localStorage, shared by every component using it.
  * Returns "24h" before mount to avoid SSR/client hydration mismatches.
  */
 export function useDialMode(): [DialMode, (next: DialMode) => void] {
@@ -23,7 +25,15 @@ export function useDialMode(): [DialMode, (next: DialMode) => void] {
         // Storage may be blocked.
       }
     }, 0);
-    return () => clearTimeout(id);
+    const onChange = (e: Event) => {
+      const next = (e as CustomEvent<DialMode>).detail;
+      if (next === "12h" || next === "24h") setModeState(next);
+    };
+    window.addEventListener(CHANGE_EVENT, onChange);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener(CHANGE_EVENT, onChange);
+    };
   }, []);
 
   const setMode = (next: DialMode) => {
@@ -33,6 +43,7 @@ export function useDialMode(): [DialMode, (next: DialMode) => void] {
     } catch {
       // Storage may be blocked.
     }
+    window.dispatchEvent(new CustomEvent<DialMode>(CHANGE_EVENT, { detail: next }));
   };
 
   return [mode, setMode];

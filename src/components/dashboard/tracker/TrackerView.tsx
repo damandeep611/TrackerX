@@ -8,6 +8,9 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useDialMode } from "@/hooks/useDialMode";
+import { useNowMinute } from "@/hooks/useNowMinute";
+import { fitInWindow, formatClock } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { relativeDayLabel, shiftDate } from "@/lib/tracker";
 import type { TrackerCarryIn, TrackerDay, TrackerDayActions, TrackerDaySummary } from "@/types/tracker";
@@ -65,6 +68,8 @@ export function TrackerView({
   const upNextRef = useRef<HTMLDivElement>(null);
   const [dropOnNow, setDropOnNow] = useState(false);
   const [dropOnUpNext, setDropOnUpNext] = useState(false);
+  const nowMinute = useNowMinute();
+  const [dialMode] = useDialMode();
   const readOnly = loading || (!isToday && editingPast !== day.date);
   const go = (d: string) => {
     setEditingPast(null);
@@ -178,6 +183,19 @@ export function TrackerView({
                   }
                 }
 
+                // Today only: how many Up next tasks still fit before the window ends.
+                const fit = isToday && !readOnly && nowMinute !== null ? fitInWindow(day, current, rest, nowMinute) : null;
+                const until = fit ? formatClock(fit.windowEnd, dialMode) : "";
+                const fitMarker = fit && {
+                  count: fit.count,
+                  label:
+                    fit.count === 0
+                      ? `Nothing more fits before ${until}`
+                      : fit.count === rest.length
+                        ? `${rest.length === 1 ? "It fits" : `All ${rest.length} fit`} before ${until}`
+                        : `${fit.count} fit before ${until}`,
+                };
+
                 const pointIn = (pt: { x: number; y: number } | null, el: HTMLElement | null) => {
                   if (!pt || !el) return false;
                   const r = el.getBoundingClientRect();
@@ -218,6 +236,7 @@ export function TrackerView({
                       emptyText={current ? "Nothing else queued." : "No tasks were planned this day."}
                       onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
                       dropTarget={nowRef}
+                      fitMarker={fitMarker}
                       onDropOnTarget={(taskId) => actions.setCurrent(taskId)}
                       onDragOverTarget={setDropOnNow}
                       actions={{

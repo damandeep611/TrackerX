@@ -101,6 +101,40 @@ export function dayClockNumbers(
   return { logged, planned, workLeft, windowLeft, overBy };
 }
 
+/**
+ * How many Up next tasks still fit before the window ends, counting from now.
+ * The Now task's unfinished part comes off first; tasks are taken in order and
+ * the run stops at the first one without an estimate or the first that doesn't fit.
+ * Null when no window is set (no marker then).
+ */
+export function fitInWindow(
+  day: Pick<TrackerDay, "availableFrom" | "availableMinutes">,
+  current: TrackerTask | null,
+  upNext: TrackerTask[],
+  nowMinute: number
+): { count: number; windowEnd: number } | null {
+  const available = day.availableMinutes;
+  if (available === null) return null;
+  const start = day.availableFrom ?? DEFAULT_WINDOW_START;
+  const windowEnd = start + available;
+  const effectiveNow = windowEnd > 1440 && nowMinute < start ? nowMinute + 1440 : nowMinute;
+
+  const remaining = (t: TrackerTask) => Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
+  let left = windowEnd - effectiveNow - (current ? remaining(current) : 0);
+
+  let count = 0;
+  for (const t of upNext) {
+    if (t.estimateMinutes === null) break;
+    const need = remaining(t);
+    if (need > left) break;
+    left -= need;
+    count++;
+  }
+  // Past the end of the window nothing fits, even a task with no time left on it.
+  if (windowEnd - effectiveNow <= 0) count = 0;
+  return { count, windowEnd };
+}
+
 /** Whether the day can be shown on a 12-hour dial without wrapping. */
 export function fitsTwelveHours(
   start: number,

@@ -81,6 +81,7 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - Rules: tokens and `components/ui` only. No raw hex, no hand-rolled buttons/modals, nothing below `text-[11px]`, icon buttons need `aria-label`.
 - Motion: presets in `lib/motion.ts`; reduced motion is respected globally.
 - Dial: SVG for the ring only; all text (window start/end stamps, now pill, the quarter hours that don't crowd a stamp, centre) is HTML placed over it by %, so it stays ≥11px. Colours by state: `success` done, `brand` in progress, muted grey planned, `warning` past the window.
+- Fits-in-your-day marker (Up next, today, window set): `fitInWindow` in `lib/day-clock.ts` counts tasks in order whose remaining estimates fit between now and the window end (after the Now task's remaining time); stops at the first task with no estimate. Faint `brand` hairline on their left + a dashed divider with "N fit before 5:00 pm" (or "Nothing more fits…" above the list).
 - Note to self: tinted `chart-2` row; text gets smaller as the note gets longer (17 → 15 → 14 → 13px).
 
 ## Visual QA without login

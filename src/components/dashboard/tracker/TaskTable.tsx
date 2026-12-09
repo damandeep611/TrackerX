@@ -72,6 +72,7 @@ export function TaskTable({
   dropTarget,
   onDropOnTarget,
   onDragOverTarget,
+  fitMarker,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
@@ -93,6 +94,8 @@ export function TaskTable({
   dropTarget?: RefObject<HTMLElement | null>;
   onDropOnTarget?: (taskId: string) => void;
   onDragOverTarget?: (over: boolean) => void;
+  /** Up next on today: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
+  fitMarker?: { count: number; label: string } | null;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const preDragOrderRef = useRef<string[] | null>(null);
@@ -120,13 +123,28 @@ export function TaskTable({
       </span>
     ) : null;
 
+  // A hairline after the tasks that fit today (before the first row when none do).
+  const fitLine = fitMarker && tasks.length > 0 && (
+    <div
+      key="fit-line"
+      role="note"
+      className="flex items-center gap-2 px-2 py-1 text-[11px] text-subtle-foreground"
+    >
+      <span aria-hidden className="h-px flex-1 border-t border-dashed border-border-strong" />
+      <span className="tabular shrink-0">{fitMarker.label}</span>
+      <span aria-hidden className="h-px w-6 border-t border-dashed border-border-strong" />
+    </div>
+  );
+
   const rows = (
     <AnimatePresence initial={false}>
-      {tasks.map((task, i) => (
+      {fitMarker?.count === 0 && fitLine}
+      {tasks.flatMap((task, i) => [
         <TaskRow
           key={task.id}
           task={task}
           index={i}
+          inFit={!!fitMarker && i < fitMarker.count}
           count={tasks.length}
           grid={grid}
           twoActions={twoActions}
@@ -153,8 +171,9 @@ export function TaskTable({
             }
             onDropOnTarget?.(taskId);
           }}
-        />
-      ))}
+        />,
+        fitMarker && fitMarker.count > 0 && i === fitMarker.count - 1 ? fitLine : null,
+      ])}
     </AnimatePresence>
   );
 
@@ -244,6 +263,7 @@ export function TaskTable({
 function TaskRow({
   task,
   index,
+  inFit = false,
   count,
   grid,
   twoActions,
@@ -261,6 +281,8 @@ function TaskRow({
 }: {
   task: TrackerTask;
   index: number;
+  /** Part of the run that fits today: a faint bracket line on the left. */
+  inFit?: boolean;
   count: number;
   grid: string;
   twoActions: boolean;
@@ -309,6 +331,10 @@ function TaskRow({
       requestAnimationFrame(() => el.focus());
     }
   };
+
+  const fitEdge = inFit && (
+    <span aria-hidden className="pointer-events-none absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-brand/35" />
+  );
 
   const rowClassName = cn(
     "group relative rounded-lg px-2 py-1 transition-[background-color,box-shadow] duration-150",
@@ -472,6 +498,7 @@ function TaskRow({
         exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
         className={rowClassName}
       >
+        {fitEdge}
         {rowContent}
       </motion.div>
     );
@@ -511,6 +538,7 @@ function TaskRow({
       exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
       className={rowClassName}
     >
+      {fitEdge}
       {rowContent}
     </Reorder.Item>
   );
