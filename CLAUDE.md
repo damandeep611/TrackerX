@@ -3,8 +3,8 @@
 Personal app for putting in hours and seeing honest progress.
 - **Skills**: tasks (To do / Doing / Done) with quick time logs toward an hour target. Each skill has an icon + color (round badge).
 - **Sandboxes**: deep-work projects with an hour target. Detail page has two tabs: Overview (progress card with named 20h milestone markers + Log a session on top, recent sessions + monthly hours calendar below) and History (every session grouped by month, with a month index).
-- **Tracker** (`/dashboard/tracker`): the daily plan. Header → "Note to self" row (`ReminderNote`) → Now (compact, two lines; empty = one-line dashed drop zone) / Up next / Done / Wrap up with current-task pinning; right rail = 24h/12h dial (`DayClockCard`). End-of-day review, carry-over into the next day. Task rows are one line (title, est / actual, ▶ ⋯); there is no task details field. History = the day timeline grouped by week.
-- **Overview** (`/dashboard`): tracker KPIs (`KpiPanel` / `KpiTile`), hours per day, a 13-week heatmap (Hours / Plan), then skills.
+- **Tracker** (`/dashboard/tracker`): the daily plan. Header (day name + the note to self as one line under it, `ReminderNote`) → Now (compact, two lines; empty = one-line dashed drop zone) / Up next / Done (Wrap up sits in its footer; its own card when nothing is done) with current-task pinning; right rail = 24h/12h dial (`DayClockCard`), `TodayLog` (time entries, newest first, at the time entered), `TomorrowCard` (next day's list). On phones: dial, tasks, then log + tomorrow. End-of-day review, carry-over into the next day. Task rows are one line (title, est / actual, ▶ ⋯); there is no task details field. History = the day timeline grouped by week.
+- **Overview** (`/dashboard`): header with Open Today + New skill; tracker KPI tiles straight on the page under one heading line with History › (`KpiPanel` / `KpiTile`, captions wrap); hours per day (weekday + date labels, dashed 14-day average = the Daily average tile, today outlined); a 13-week heatmap (Hours / Plan, 5-step scale, today outlined, future days dashed); then skills (filter tabs + Add skill button, no add card).
 
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
 
@@ -28,7 +28,7 @@ src/actions/        Server Actions, one file per domain: skillCard, skillTask, t
 src/app/            routes (below); providers/ (QueryProvider, AppearanceProvider = next-themes + MotionConfig);
                     the root layout holds the only <Toaster>
 src/components/ui/  design system primitives (including `kpi-tile.tsx`)
-src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList = RecentSessions + SessionHistory, QuickLogPanel), tracker (ReminderNote, NowCard, TaskTable, DayClockCard, DayClock, WrapUpBar),
+src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList = RecentSessions + SessionHistory, QuickLogPanel), tracker (ReminderNote, NowCard, TaskTable, DonePanel, DayClockCard, DayClock, TodayLog, TomorrowCard = TomorrowList shared with EndOfDayCard),
                     insights (WeeklyHoursCard, shared), sidebar (nav-config.ts, CommandPalette = Ctrl/⌘K),
                     IconPicker.tsx (icon/color pickers + AppearanceDialog)
 src/components/landing/  landing page; previews render real components with demo-data.ts
@@ -84,7 +84,7 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - Motion: presets in `lib/motion.ts`; reduced motion is respected globally.
 - Dial: SVG for the ring only; all text (window start/end stamps, now pill, the quarter hours that don't crowd a stamp, centre) is HTML placed over it by %, so it stays ≥11px. Colours by state: `success` done, `brand` in progress, muted grey planned, `warning` past the window.
 - Fits-in-your-day marker (Up next, today, window set): `fitInWindow` in `lib/day-clock.ts` counts tasks in order whose remaining estimates fit between now and the window end (after the Now task's remaining time); stops at the first task with no estimate. Faint `brand` hairline on their left + a dashed divider with "N fit before 5:00 pm" (or "Nothing more fits…" above the list).
-- Note to self: tinted `chart-2` row; text gets smaller as the note gets longer (17 → 15 → 14 → 13px).
+- Note to self: one line under the day name with a `chart-2` pin, click to edit; text gets smaller as the note gets longer (15 → 14 → 13px).
 
 ## Visual QA without login
 Add a temporary public route (e.g. `src/app/design-preview/`) that renders the components, `bun run build`, then `node node_modules/next/dist/bin/next start -p 3458`, screenshot with headless Chromium in dark, light and at 390px (`--force-prefers-reduced-motion` so count-ups show final values). Delete the route afterwards.

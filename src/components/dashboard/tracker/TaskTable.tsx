@@ -74,6 +74,7 @@ export function TaskTable({
   onDropOnTarget,
   onDragOverTarget,
   fitMarker,
+  footer,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
@@ -97,6 +98,8 @@ export function TaskTable({
   onDragOverTarget?: (over: boolean) => void;
   /** Up next on today: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
   fitMarker?: { count: number; label: string } | null;
+  /** Shown under the list, also while collapsed (the Done card holds Wrap up). */
+  footer?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const preDragOrderRef = useRef<string[] | null>(null);
@@ -258,6 +261,7 @@ export function TaskTable({
           )}
         </>
       )}
+      {footer}
     </Card>
   );
 }

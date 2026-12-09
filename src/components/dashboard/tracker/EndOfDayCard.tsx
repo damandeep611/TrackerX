@@ -1,17 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
-import { CornerDownLeft, Moon, Plus, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Moon } from "lucide-react";
 import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDuration } from "@/lib/duration";
-import { listItem } from "@/lib/motion";
 import { formatShortDate, shiftDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import type { TrackerDay, TrackerDayActions } from "@/types/tracker";
-import { DurationField, InlineText } from "./fields";
+import { InlineText } from "./fields";
+import { TomorrowList } from "./TomorrowCard";
 
 /**
  * End of day: what moves on, one thing learned, and tomorrow's list. Everything
@@ -123,57 +120,7 @@ export function EndOfDayCard({
               : undefined
           }
         >
-          <ol className="space-y-0.5">
-            <AnimatePresence initial={false}>
-              {day.tomorrow.map((item, i) => (
-                <motion.li
-                  key={item.id}
-                  layout="position"
-                  variants={listItem}
-                  initial="hidden"
-                  animate="show"
-                  exit="exit"
-                  className="group flex items-center gap-2"
-                >
-                  <span className="tabular w-4 shrink-0 text-right text-xs text-subtle-foreground">{i + 1}</span>
-                  <div className="min-w-0 flex-1">
-                    <InlineText
-                      value={item.title}
-                      onCommit={(title) => actions.updateTomorrow(item.id, { title })}
-                      required
-                      readOnly={readOnly}
-                      maxLength={200}
-                      aria-label={`Tomorrow task ${i + 1}`}
-                      className="text-[13px] text-foreground"
-                    />
-                  </div>
-                  <DurationField
-                    value={item.estimateMinutes}
-                    onCommit={(m) => actions.updateTomorrow(item.id, { estimateMinutes: m })}
-                    readOnly={readOnly}
-                    placeholder="Est."
-                    aria-label={`Estimate for ${item.title}`}
-                    className="h-6 w-16 text-xs text-muted-foreground"
-                  />
-                  {!readOnly && (
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Remove ${item.title}`}
-                      onClick={() => actions.removeTomorrow(item.id)}
-                      className="size-6 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
-                    >
-                      <X />
-                    </Button>
-                  )}
-                </motion.li>
-              ))}
-            </AnimatePresence>
-          </ol>
-          {!readOnly && <AddTomorrowRow onAdd={actions.addTomorrow} empty={day.tomorrow.length === 0} />}
-          {readOnly && day.tomorrow.length === 0 && (
-            <p className="text-[13px] text-subtle-foreground">Nothing planned.</p>
-          )}
+          <TomorrowList items={day.tomorrow} readOnly={readOnly} actions={actions} />
         </Section>
       </Well>
     </Card>
@@ -200,43 +147,5 @@ function Section({
       {children}
       {hint && <p className="text-[11px] text-subtle-foreground">{hint}</p>}
     </section>
-  );
-}
-
-function AddTomorrowRow({ onAdd, empty }: { onAdd: TrackerDayActions["addTomorrow"]; empty: boolean }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const [title, setTitle] = useState("");
-  const submit = () => {
-    const t = title.trim();
-    if (!t) return;
-    onAdd({ title: t, estimateMinutes: null });
-    setTitle("");
-    ref.current?.focus();
-  };
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-      className="flex items-center gap-2"
-    >
-      <Plus className="ml-1 size-3.5 shrink-0 text-subtle-foreground" aria-hidden />
-      <input
-        ref={ref}
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && setTitle("")}
-        maxLength={200}
-        placeholder={empty ? "What's first tomorrow?" : "Add another…"}
-        aria-label="Add a task for tomorrow"
-        className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle-foreground"
-      />
-      {title.trim() && (
-        <Button type="submit" size="icon-xs" variant="ghost" aria-label="Add" className="size-6">
-          <CornerDownLeft />
-        </Button>
-      )}
-    </form>
   );
 }

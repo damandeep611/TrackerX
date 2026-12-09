@@ -74,16 +74,22 @@ export function SkillsSection({
         title="Skills"
         description={`${skills.length} ${skills.length === 1 ? "skill" : "skills"} · ${formatHours(totalMinutes)} logged in total`}
         actions={
-          <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-            <TabsList className="h-8">
-              {FILTERS.map((f) => (
-                <TabsTrigger key={f.value} value={f.value} className="gap-1 px-2.5 text-xs">
-                  {f.label}
-                  <span className="tabular text-subtle-foreground">{counts[f.value]}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
+              <TabsList className="h-8">
+                {FILTERS.map((f) => (
+                  <TabsTrigger key={f.value} value={f.value} className="gap-1 px-2.5 text-xs">
+                    {f.label}
+                    <span className="tabular text-subtle-foreground">{counts[f.value]}</span>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+            <Button variant="outline" size="sm" onClick={onAddSkill}>
+              <Plus />
+              Add skill
+            </Button>
+          </div>
         }
         className="flex-wrap"
       />
@@ -100,20 +106,6 @@ export function SkillsSection({
               <SkillCard skill={skill} activity={activity} today={today} />
             </motion.div>
           ))}
-          {filter === "all" && (
-            <motion.div key="__add" layout variants={listItem}>
-              <button
-                type="button"
-                onClick={onAddSkill}
-                className="group flex h-full min-h-48 w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border-strong/70 text-muted-foreground transition-colors outline-none hover:border-border-strong hover:bg-card/60 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <span className="flex size-10 items-center justify-center rounded-xl border border-border bg-surface-2 transition-transform duration-200 group-hover:scale-105">
-                  <Plus className="size-4" />
-                </span>
-                <span className="text-sm font-medium">Add a skill</span>
-              </button>
-            </motion.div>
-          )}
         </AnimatePresence>
       </motion.div>
 

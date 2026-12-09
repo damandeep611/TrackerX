@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CalendarPlus, Plus } from "lucide-react";
+import { AlertCircle, CalendarPlus, Plus, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -48,10 +48,18 @@ export default function HomeDashboard({ firstName, today }: { firstName?: string
         title={firstName ? `Welcome back, ${firstName}` : "Welcome back"}
         description={insights ? buildTakeaway(insights) : "Your skills at a glance."}
         actions={
-          <Button variant="brand" onClick={() => setAdding(true)}>
-            <Plus />
-            New skill
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link href="/dashboard/tracker">
+                <Sun />
+                Open Today
+              </Link>
+            </Button>
+            <Button variant="brand" onClick={() => setAdding(true)}>
+              <Plus />
+              New skill
+            </Button>
+          </>
         }
       />
 
@@ -120,7 +128,7 @@ export default function HomeDashboard({ firstName, today }: { firstName?: string
 function InsightsSkeleton() {
   return (
     <>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 pt-7 sm:grid-cols-2 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-36 rounded-2xl" />
         ))}

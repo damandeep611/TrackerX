@@ -14,7 +14,7 @@ import type { TrackerDaySummary } from "@/types/tracker";
 const WEEKS = 13;
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** Share of brand mixed into the cell for each hours level. */
-const HOUR_MIX = [0, 22, 40, 62, 85];
+const HOUR_MIX = [0, 28, 52, 76, 100];
 
 type Mode = "hours" | "plan";
 type PlanLevel = "hit" | "close" | "under" | "noPlan" | "none";
@@ -153,7 +153,7 @@ export function ActivityHeatmap({
       <CardFooter>
         {mode === "hours" ? (
           <>
-            <span>Click a day to open it</span>
+            <span>Click a day to open it · today outlined</span>
             <span className="flex items-center gap-1" aria-hidden>
               Less
               {HOUR_MIX.map((p) => (
@@ -217,11 +217,11 @@ function DayCell({
         "aspect-square w-full rounded-[4px] transition-[transform,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
         "enabled:cursor-pointer enabled:hover:scale-110 enabled:hover:shadow-raised",
         future
-          ? "ring-1 ring-inset ring-border"
+          ? "border border-dashed border-border-strong/70"
           : mode === "plan"
             ? PLAN_CELL[planLevel(day)]
             : level === 0 && "bg-surface-3/70",
-        date === today && "outline-1 outline-offset-1 outline-foreground/50"
+        date === today && "outline-1 outline-offset-1 outline-foreground/85"
       )}
       style={!future && mode === "hours" && level > 0 ? { background: hourBg(HOUR_MIX[level]) } : undefined}
     />

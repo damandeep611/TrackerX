@@ -76,7 +76,7 @@ function SectionHeader({
         <h2 className="text-base font-semibold tracking-tight text-foreground">{title}</h2>
         {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex max-w-full shrink-0 items-center gap-2">{actions}</div>}
     </div>
   )
 }

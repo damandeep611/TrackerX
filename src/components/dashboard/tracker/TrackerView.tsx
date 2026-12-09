@@ -20,6 +20,8 @@ import { EndOfDayCard } from "./EndOfDayCard";
 import { NowCard } from "./NowCard";
 import { ReminderNote } from "./ReminderNote";
 import { TaskTable } from "./TaskTable";
+import { TodayLog } from "./TodayLog";
+import { TomorrowCard } from "./TomorrowCard";
 import { TrackerHistory } from "./TrackerHistory";
 
 export type TrackerTab = "day" | "history";
@@ -124,6 +126,12 @@ export function TrackerView({
             <h1 className="mt-0.5 text-4xl leading-none font-semibold tracking-tight text-foreground">
               {fmt(day.date, { weekday: "long" })}
             </h1>
+            <ReminderNote
+              className="mt-3"
+              value={day.reminder}
+              readOnly={readOnly}
+              onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
+            />
           </div>
           <WeekStrip date={day.date} today={today} earliest={earliest} onNavigate={go} />
         </header>
@@ -132,12 +140,6 @@ export function TrackerView({
           aria-busy={loading || undefined}
           className={cn("space-y-5 transition-opacity duration-200", loading && "pointer-events-none opacity-60")}
         >
-          <ReminderNote
-            value={day.reminder}
-            readOnly={readOnly}
-            onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
-          />
-
           {!isToday && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface-2 px-3.5 py-2 text-xs text-muted-foreground">
               <span className="flex items-center gap-2">
@@ -163,8 +165,20 @@ export function TrackerView({
             />
           )}
 
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_23rem]">
-            <div className="order-2 min-w-0 space-y-4 lg:order-1">
+          {/* Phones: dial, tasks, then log + tomorrow. Wide: tasks on the left, the rail on the right. */}
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,1fr)_23rem]">
+            <div className="lg:col-start-2 lg:row-start-1">
+              <DayClockCard
+                day={day}
+                today={today}
+                isToday={isToday}
+                isPast={day.date < today}
+                readOnly={readOnly}
+                actions={actions}
+                nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
+              />
+            </div>
+            <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-span-2 lg:row-start-1">
               {(() => {
                 const open = day.tasks.filter((t) => !t.done);
                 const current = open.find((t) => t.id === day.currentTaskId) ?? null;
@@ -195,6 +209,17 @@ export function TrackerView({
                         ? `${rest.length === 1 ? "It fits" : `All ${rest.length} fit`} before ${until}`
                         : `${fit.count} fit before ${until}`,
                 };
+
+                const wrapUp = (inCard: boolean) => (
+                  <WrapUpBar
+                    inCard={inCard}
+                    isToday={isToday}
+                    readOnly={readOnly}
+                    openCount={open.length}
+                    nextDayLabel={nextDayLabel}
+                    onOpen={() => setReviewOpen(true)}
+                  />
+                );
 
                 const pointIn = (pt: { x: number; y: number } | null, el: HTMLElement | null) => {
                   if (!pt || !el) return false;
@@ -269,6 +294,7 @@ export function TrackerView({
 
                     {done.length > 0 && (
                       <TaskTable
+                        footer={wrapUp(true)}
                         dayDate={day.date}
                         title="Done"
                         tasks={done}
@@ -308,26 +334,18 @@ export function TrackerView({
                       />
                     )}
 
-                    <WrapUpBar
-                      isToday={isToday}
-                      readOnly={readOnly}
-                      openCount={open.length}
-                      nextDayLabel={nextDayLabel}
-                      onOpen={() => setReviewOpen(true)}
-                    />
+                    {done.length === 0 && wrapUp(false)}
                   </>
                 );
               })()}
             </div>
-            <div className="order-1 grid gap-4 lg:order-2">
-              <DayClockCard
-                day={day}
-                today={today}
-                isToday={isToday}
-                isPast={day.date < today}
+            <div className="grid min-w-0 gap-4 lg:col-start-2 lg:row-start-2">
+              <TodayLog day={day} isToday={isToday} />
+              <TomorrowCard
+                label={relativeDayLabel(shiftDate(day.date, 1), today)}
+                items={day.tomorrow}
                 readOnly={readOnly}
                 actions={actions}
-                nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
               />
             </div>
           </div>
@@ -350,12 +368,15 @@ export function TrackerView({
 }
 
 function WrapUpBar({
+  inCard,
   isToday,
   readOnly,
   openCount,
   nextDayLabel,
   onOpen,
 }: {
+  /** Inside the Done card (under its list) instead of a card of its own. */
+  inCard: boolean;
   isToday: boolean;
   readOnly: boolean;
   openCount: number;
@@ -363,7 +384,12 @@ function WrapUpBar({
   onOpen: () => void;
 }) {
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3.5">
+    <section
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3",
+        inCard ? "px-2.5 pt-2 pb-1" : "rounded-2xl border border-border bg-card px-4 py-3.5"
+      )}
+    >
       <p className="min-w-0 text-sm text-muted-foreground">
         {isToday ? (
           openCount > 0 ? (
