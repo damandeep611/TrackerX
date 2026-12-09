@@ -209,7 +209,8 @@ export async function getSandboxOverview(sandboxId: string): Promise<SandboxOver
 /* Sessions (minutes + local date, like skill time logs)                      */
 /* -------------------------------------------------------------------------- */
 
-const LOG_LIMIT = 100;
+/** Enough for every session of a sandbox; History groups them by month. */
+const LOG_LIMIT = 2000;
 
 const logInput = z.object({
   sandboxId: zId,

@@ -239,9 +239,11 @@ function ProgressTrack({
               key={m.hourMark}
               type="button"
               onClick={() => onSelectMarker(m)}
+              title={m.reached && m.label ? m.label : undefined}
+              aria-label={m.label ? `${m.hourMark}h milestone: ${m.label}` : `Name the ${m.hourMark}h milestone`}
               style={{ left: `${pos}%` }}
               className={cn(
-                "absolute top-0 rounded-sm text-xs whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
+                "group absolute top-0 rounded-sm text-xs whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
                 alignClass
               )}
             >
@@ -257,22 +259,21 @@ function ProgressTrack({
               >
                 {m.hourMark}h
               </span>
-              {m.label ? (
+              {m.reached ? (
+                // Reached: hour + check only (name on hover) so neighbours don't collide.
+                <span className="ml-1 hidden text-subtle-foreground sm:inline">✓</span>
+              ) : m.label ? (
                 <span
                   className={cn(
                     "ml-1 hidden sm:inline",
-                    m.reached
-                      ? "text-subtle-foreground"
-                      : m.next
-                        ? "text-foreground"
-                        : "text-muted-foreground"
+                    m.next ? "text-foreground" : "text-muted-foreground"
                   )}
                 >
                   {m.label}
-                  {m.reached ? " ✓" : ""}
                 </span>
               ) : (
-                <span className="ml-1 hidden text-subtle-foreground hover:text-foreground sm:inline">
+                // Unnamed: "+ name" only on hover/focus, so it doesn't crowd its neighbours.
+                <span className="ml-1 hidden text-subtle-foreground group-hover:text-foreground sm:group-hover:inline sm:group-focus-visible:inline">
                   + name
                 </span>
               )}

@@ -1,5 +1,14 @@
 ## Design Links
 
+- Today redesign mockups (note row, dial with time stamps, task list): https://claude.ai/artifact/1N2iyqVxsRTwayxB4fJdck (round 4 = what shipped)
+
+## Done: Today redesign (2026-11-30)
+
+- **Note to self** sits under the day header as a tinted row (was under the dial). Longer notes get smaller text.
+- **Dial** shows the window's start and end times on the ring (e.g. 7:00 am → 5:00 pm for a 10h window), the current time in a pill, and only 2–3 hour numbers. Status colours: green done, blue in progress, grey planned, amber past the window. Works in 12h and 24h.
+- **Now** is a compact two-line card.
+- **Task rows** are one line: no details field (`tracker_tasks.notes` dropped in migration `0032`), titles at 80% size.
+- **Carried tasks** show "Nd ago" counted from the day they were first planned.
 
 
 ## Direction: the tracker is the one place to enter time (2026-11-21)

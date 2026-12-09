@@ -2,8 +2,8 @@
 
 Personal app for putting in hours and seeing honest progress.
 - **Skills**: tasks (To do / Doing / Done) with quick time logs toward an hour target. Each skill has an icon + color (round badge).
-- **Sandboxes**: deep-work projects with an hour target, quick session logs, a progress card with named 20h milestone markers, and a monthly hours calendar.
-- **Tracker** (`/dashboard/tracker`): the daily plan. Now / Up next / Done / Wrap up workflow with current-task pinning, right-rail 24h/12h clock (`DayClockCard`), end-of-day review, carry-over into the next day. History = the day timeline grouped by week.
+- **Sandboxes**: deep-work projects with an hour target. Detail page has two tabs: Overview (progress card with named 20h milestone markers + Log a session on top, recent sessions + monthly hours calendar below) and History (every session grouped by month, with a month index).
+- **Tracker** (`/dashboard/tracker`): the daily plan. Header → "Note to self" row (`ReminderNote`) → Now (compact, two lines) / Up next / Done / Wrap up with current-task pinning; right rail = 24h/12h dial (`DayClockCard`). End-of-day review, carry-over into the next day. Task rows are one line (title, est / actual, ▶ ⋯); there is no task details field. History = the day timeline grouped by week.
 - **Overview** (`/dashboard`): tracker KPIs (`KpiPanel` / `KpiTile`), hours per day, a 13-week heatmap (Hours / Plan), then skills.
 
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
@@ -19,7 +19,7 @@ Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Ra
 
 ## Commands
 - `pnpm dev` / `pnpm build` / `pnpm lint` (`eslint .`, flat config).
-- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0031` = `current_task_id` on `tracker_days`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
+- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0032` = drops `tracker_tasks.notes`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
 
 ## Where things are
 ```
@@ -28,7 +28,7 @@ src/actions/        Server Actions, one file per domain: skillCard, skillTask, t
 src/app/            routes (below); providers/ (QueryProvider, AppearanceProvider = next-themes + MotionConfig);
                     the root layout holds the only <Toaster>
 src/components/ui/  design system primitives (including `kpi-tile.tsx`)
-src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList, QuickLogPanel), tracker (NowCard, TaskTable, DayClockCard, DayClock, WrapUpBar),
+src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList = RecentSessions + SessionHistory, QuickLogPanel), tracker (ReminderNote, NowCard, TaskTable, DayClockCard, DayClock, WrapUpBar),
                     insights (WeeklyHoursCard, shared), sidebar (nav-config.ts, CommandPalette = Ctrl/⌘K),
                     IconPicker.tsx (icon/color pickers + AppearanceDialog)
 src/components/landing/  landing page; previews render real components with demo-data.ts
@@ -49,7 +49,7 @@ src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (U
 | `/dashboard/skills/[slug]` | `SkillPage` | tasks (+minutes), insights, tag suggestions |
 | `/dashboard/tracker` | `TrackerPage` | day (`?date=`), history (`?tab=history`, the sidebar's History), `?add=1` focuses Add a task |
 | `/dashboard/sandbox` | `SandboxListView` | sandboxes with totals + 14-day activity |
-| `/dashboard/sandbox/[sandboxId]` | `SandboxDetailView` | progress, sessions, quick log, month calendar |
+| `/dashboard/sandbox/[sandboxId]` | `SandboxDetailView` | overview + logs (up to 2000, newest first); `?tab=history` = all sessions by month |
 
 Every dashboard page: server prefetch → `HydrationBoundary` → client component; `loading.tsx` / `error.tsx` / `not-found.tsx` exist.
 
@@ -58,7 +58,9 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - `icon` on `skillcard` and `sandboxes` is a key from `lib/item-icons.ts` (null = guessed from name/category); render with `IconBadge`.
 - `user` → `sandboxes` → `sandbox_logs` (minutes + `logged_date`), `sandbox_milestones` (named markers only). Totals are summed from logs.
 - `getTrackerHistory` returns 91 days (`TRACKER_HISTORY_DAYS`, 13 weeks) of `TrackerDaySummary`; Overview and History share that query.
-- `user` → `tracker_days` (unique `(user_id, date)`, optional `available_from` + `current_task_id`) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
+- `user` → `tracker_days` (unique `(user_id, date)`, optional `available_from` + `current_task_id`, `reminder` = the note to self, copied into each new day) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
+- `tracker_tasks.carried_from` = the day the task was first planned; carry-over keeps it, so the "Nd ago" chip counts from the original day (rows carried before 2026-11-30 only have the previous day).
+- Dial (`lib/day-clock.ts` → `DayClock`): segments are packed end to end from the window start (logged first, then planned), not placed at the time the work happened. Logged segments carry `done` so finished-task time draws green.
 - All FKs cascade (except `tracker_days.current_task_id` → `ON DELETE SET NULL`), so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
 
 ## Conventions
@@ -78,6 +80,9 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - Composition: `PageShell` + `PageHeader`; KPIs = `KpiPanel` / `KpiTile` (Overview) or `StatCard` in `StatGrid` (Skill insights); `Card` > `CardHeader` + `Well` + `CardFooter`; `EmptyState`; overlays = `Dialog` / `Sheet`.
 - Rules: tokens and `components/ui` only. No raw hex, no hand-rolled buttons/modals, nothing below `text-[11px]`, icon buttons need `aria-label`.
 - Motion: presets in `lib/motion.ts`; reduced motion is respected globally.
+- Dial: SVG for the ring only; all text (window start/end stamps, now pill, the quarter hours that don't crowd a stamp, centre) is HTML placed over it by %, so it stays ≥11px. Colours by state: `success` done, `brand` in progress, muted grey planned, `warning` past the window.
+- Note to self: tinted `chart-2` row; text gets smaller as the note gets longer (17 → 15 → 14 → 13px).
 
 ## Visual QA without login
 Add a temporary public route (e.g. `src/app/design-preview/`) that renders the components, `pnpm build && PORT=3458 pnpm start`, screenshot with headless Chromium in dark, light and at 390px (`--force-prefers-reduced-motion` so count-ups show final values). Delete the route afterwards.
+- `TrackerView` is presentational (data in, actions out), so a preview page can render it with local state and no login. Edge headless (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe --headless=new --force-dark-mode --screenshot=…`) works here, but it won't go narrower than ~496px.
