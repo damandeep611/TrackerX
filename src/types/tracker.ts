@@ -8,6 +8,19 @@ export const MAX_TRACKER_TASK_MINUTES = 12 * 60;
 /** Longest "available time" for a day. */
 export const MAX_AVAILABLE_MINUTES = 16 * 60;
 
+/**
+ * One piece of time added to a task, stamped when it was entered. The dial
+ * draws it ending at `loggedAt`. Sums to at most `actualMinutes`; any rest
+ * (tasks from before logs existed) is drawn packed from the window start.
+ */
+export interface TrackerTimeLog {
+  minutes: number;
+  /** ISO timestamp of when the time was entered. */
+  loggedAt: string;
+  /** Added by the done panel; unticking the task removes it again. */
+  fromDone: boolean;
+}
+
 export interface TrackerTask {
   id: string;
   title: string;
@@ -19,6 +32,8 @@ export interface TrackerTask {
   carry: boolean;
   /** Day this task was first planned, if it was carried over (kept across repeated carry-overs). */
   carriedFrom: string | null;
+  /** Oldest first. */
+  logs: TrackerTimeLog[];
 }
 
 /** A line in End of day → Tomorrow. Becomes a task when the next day imports it. */
@@ -98,6 +113,8 @@ export interface TrackerDayActions {
   updateDay: (patch: TrackerDayPatch) => void;
   addTask: (input: { title: string; estimateMinutes: number | null }) => void;
   updateTask: (id: string, patch: TrackerTaskPatch) => void;
+  /** Done panel: log `minutes` now (0 = none) and mark the task done. */
+  completeTask: (id: string, minutes: number) => void;
   deleteTask: (id: string) => void;
   reorderTasks: (orderedIds: string[]) => void;
   setCurrent: (taskId: string | null) => void;

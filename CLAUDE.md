@@ -9,17 +9,17 @@ Personal app for putting in hours and seeing honest progress.
 Open work: `features-todo.md`. Current product direction (tracker as the one place to enter time): `README.md`.
 
 ## Working rules
-- **The owner runs all git and DB commands** (commit, push, `pnpm generate`, `pnpm migrate`). Never run them and never add a co-author line; give the owner the commands.
-- One task at a time. Finish with `pnpm build` + `pnpm lint` (0 errors, 0 warnings), update this file if structure or conventions changed, then ask before starting the next task.
+- **The owner runs all git and DB commands** (commit, push, `bun run generate`, `bun run migrate`). Never run them and never add a co-author line; give the owner the commands.
+- One task at a time. Finish with `bun run build` + `bun run lint` (0 errors, 0 warnings), update this file if structure or conventions changed, then ask before starting the next task.
 - Never read `.env*` other than `.env.example`.
 - Port 3000 is the owner's other project; never kill it. Stop dev servers by PID.
 
 ## Stack
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · react-hot-toast · pnpm. No tests and no rate limiting yet.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · react-hot-toast · bun (pnpm is broken on the owner's machine). No tests and no rate limiting yet.
 
 ## Commands
-- `pnpm dev` / `pnpm build` / `pnpm lint` (`eslint .`, flat config).
-- DB: `pnpm generate` + `pnpm migrate` (files in `migrations/`, latest `0032` = drops `tracker_tasks.notes`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
+- `bun run dev` / `bun run build` / `bun run lint` (`eslint .`, flat config).
+- DB: `bun run generate` + `bun run migrate` (files in `migrations/`; `0033` = `tracker_task_logs`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
 
 ## Where things are
 ```
@@ -58,9 +58,11 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - `icon` on `skillcard` and `sandboxes` is a key from `lib/item-icons.ts` (null = guessed from name/category); render with `IconBadge`.
 - `user` → `sandboxes` → `sandbox_logs` (minutes + `logged_date`), `sandbox_milestones` (named markers only). Totals are summed from logs.
 - `getTrackerHistory` returns 91 days (`TRACKER_HISTORY_DAYS`, 13 weeks) of `TrackerDaySummary`; Overview and History share that query.
-- `user` → `tracker_days` (unique `(user_id, date)`, optional `available_from` + `current_task_id`, `reminder` = the note to self, copied into each new day) → `tracker_tasks` (ordered by `position`), `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
+- `user` → `tracker_days` (unique `(user_id, date)`, optional `available_from` + `current_task_id`, `reminder` = the note to self, copied into each new day) → `tracker_tasks` (ordered by `position`) → `tracker_task_logs` (one row per time entry: `minutes`, `logged_at`, `from_done`), and `tracker_tomorrow`. A day row is created on first write; a missing day reads as empty. The "from yesterday" banner reads the latest earlier day (≤14 days back).
 - `tracker_tasks.carried_from` = the day the task was first planned; carry-over keeps it, so the "Nd ago" chip counts from the original day (rows carried before 2026-11-30 only have the previous day).
-- Dial (`lib/day-clock.ts` → `DayClock`): segments are packed end to end from the window start (logged first, then planned), not placed at the time the work happened. Logged segments carry `done` so finished-task time draws green.
+- Time logs: `actual_minutes` stays the total. Raising it adds a log stamped now; lowering it trims the newest logs (`writeActualChange` on the server, `adjustLogs` in `lib/tracker.ts` for the optimistic update). The done panel calls `completeTrackerTask` (log + done in one write, `from_done = true`); unticking removes only `from_done` logs.
+- Dial (`lib/day-clock.ts` → `DayClock`): each log is drawn ending at its `logged_at` (overlaps: the newer keeps its end, the older moves before it); actual time with no log (older rows) is packed from the window start; planned work is packed from now (today) or the window start, around logged time. Outside the window = `over` (warning). Logged segments carry `done` so finished-task time draws green.
+- Done panel (`DonePanel.tsx`): ticking an open task (row circle or Now → Done) slides a card in from the right offering the rest of the estimate (Log / Change / ✕); no estimate → time field + "Just mark done". Esc or a click outside cancels.
 - All FKs cascade (except `tracker_days.current_task_id` → `ON DELETE SET NULL`), so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
 
 ## Conventions
@@ -85,5 +87,5 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - Note to self: tinted `chart-2` row; text gets smaller as the note gets longer (17 → 15 → 14 → 13px).
 
 ## Visual QA without login
-Add a temporary public route (e.g. `src/app/design-preview/`) that renders the components, `pnpm build && PORT=3458 pnpm start`, screenshot with headless Chromium in dark, light and at 390px (`--force-prefers-reduced-motion` so count-ups show final values). Delete the route afterwards.
+Add a temporary public route (e.g. `src/app/design-preview/`) that renders the components, `bun run build`, then `node node_modules/next/dist/bin/next start -p 3458`, screenshot with headless Chromium in dark, light and at 390px (`--force-prefers-reduced-motion` so count-ups show final values). Delete the route afterwards.
 - `TrackerView` is presentational (data in, actions out), so a preview page can render it with local state and no login. Edge headless (`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe --headless=new --force-dark-mode --screenshot=…`) works here, but it won't go narrower than ~496px.

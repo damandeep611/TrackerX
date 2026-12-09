@@ -2,7 +2,7 @@
  * Pure helpers for the daily tracker (shared by client and server).
  */
 import { formatDuration, parseDuration } from "@/lib/duration";
-import type { TrackerDay, TrackerDaySummary } from "@/types/tracker";
+import type { TrackerDay, TrackerDaySummary, TrackerTask, TrackerTimeLog } from "@/types/tracker";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
 
 /**
@@ -131,4 +131,35 @@ export function relativeDayLabel(key: string, today: string): string {
   if (key === shiftDate(today, -1)) return "Yesterday";
   if (key === shiftDate(today, 1)) return "Tomorrow";
   return formatShortDate(key);
+}
+
+/* ------------------------------ time logs -------------------------------- */
+
+/**
+ * Logs after the actual time moves from `before` to `after` (minutes):
+ * an increase adds one entry stamped `now`; a decrease trims the newest entries first.
+ * Mirrors what the server writes, for the optimistic update.
+ */
+export function adjustLogs(logs: TrackerTimeLog[], before: number, after: number, now: string): TrackerTimeLog[] {
+  const delta = after - before;
+  if (delta > 0) return [...logs, { minutes: delta, loggedAt: now, fromDone: false }];
+  let cut = -delta;
+  const out = [...logs];
+  for (let i = out.length - 1; i >= 0 && cut > 0; i--) {
+    const take = Math.min(cut, out[i].minutes);
+    cut -= take;
+    if (take === out[i].minutes) out.splice(i, 1);
+    else out[i] = { ...out[i], minutes: out[i].minutes - take };
+  }
+  return out;
+}
+
+/** Unticking a done task: drop the time the done panel added. */
+export function withoutDoneLogs(task: Pick<TrackerTask, "logs" | "actualMinutes">): {
+  logs: TrackerTimeLog[];
+  actualMinutes: number | null;
+} {
+  const added = task.logs.filter((l) => l.fromDone).reduce((s, l) => s + l.minutes, 0);
+  const actual = Math.max(0, (task.actualMinutes ?? 0) - added);
+  return { logs: task.logs.filter((l) => !l.fromDone), actualMinutes: actual > 0 ? actual : null };
 }

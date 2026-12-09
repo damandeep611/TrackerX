@@ -33,6 +33,7 @@ import { duration, ease, spring } from "@/lib/motion";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import type { TrackerDayActions, TrackerTask } from "@/types/tracker";
+import { DONE_PANEL_SHIFT, DonePanel, doneSuggestion } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
 
 /**
@@ -76,7 +77,7 @@ export function TaskTable({
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
-  actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks">;
+  actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks" | "completeTask">;
   /** Focus "Add a task" on mount (the sidebar's N shortcut). */
   autoFocusAdd?: boolean;
   title?: string;
@@ -152,6 +153,7 @@ export function TaskTable({
           readOnly={readOnly}
           reorderable={reorderable}
           onUpdate={(patch) => actions.updateTask(task.id, patch)}
+          onComplete={(minutes) => actions.completeTask(task.id, minutes)}
           onDelete={() => actions.deleteTask(task.id)}
           onMove={(by) => move(task.id, by)}
           onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
@@ -271,6 +273,7 @@ function TaskRow({
   readOnly,
   reorderable,
   onUpdate,
+  onComplete,
   onDelete,
   onMove,
   onMakeCurrent,
@@ -290,6 +293,7 @@ function TaskRow({
   readOnly?: boolean;
   reorderable: boolean;
   onUpdate: (patch: Partial<TrackerTask>) => void;
+  onComplete: (minutes: number) => void;
   onDelete: () => void;
   onMove: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
@@ -300,6 +304,14 @@ function TaskRow({
 }) {
   const controls = useDragControls();
   const [dragging, setDragging] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+
+  // Ticking an open task opens the done panel (unless there's nothing left to log); unticking is direct.
+  const toggleDone = () => {
+    if (task.done) onUpdate({ done: false });
+    else if (doneSuggestion(task) === 0) onComplete(0);
+    else setPanelOpen((o) => !o);
+  };
   const wasOverRef = useRef(false);
   const over =
     task.estimateMinutes && task.actualMinutes ? task.actualMinutes - task.estimateMinutes : 0;
@@ -390,7 +402,8 @@ function TaskRow({
           done={task.done}
           disabled={readOnly}
           title={task.title}
-          onToggle={() => onUpdate({ done: !task.done })}
+          triggerId={task.id}
+          onToggle={toggleDone}
         />
 
         {/* Task title (one line; titles run 80% of body size to keep the list compact). */}
@@ -479,7 +492,7 @@ function TaskRow({
               reorderable={reorderable}
               canUp={index > 0}
               canDown={index < count - 1}
-              onToggle={() => onUpdate({ done: !task.done })}
+              onToggle={toggleDone}
               onMove={onMove}
               onMakeCurrent={onMakeCurrent}
               onDelete={onDelete}
@@ -487,6 +500,34 @@ function TaskRow({
           </div>
         )}
     </div>
+  );
+
+  // While the done panel is open the row slides a little left and dims under it.
+  const rowBody = (
+    <>
+      <div className={cn(panelOpen && "overflow-hidden")}>
+        <motion.div
+          animate={panelOpen ? { x: DONE_PANEL_SHIFT, opacity: 0.35 } : { x: 0, opacity: 1 }}
+          transition={{ duration: 0.32, ease: ease.out }}
+        >
+          {rowContent}
+        </motion.div>
+      </div>
+      <AnimatePresence>
+        {panelOpen && !task.done && (
+          <DonePanel
+            key="done-panel"
+            task={task}
+            className="inset-y-0.5"
+            onCancel={() => setPanelOpen(false)}
+            onComplete={(m) => {
+              setPanelOpen(false);
+              onComplete(m);
+            }}
+          />
+        )}
+      </AnimatePresence>
+    </>
   );
 
   if (!reorderable) {
@@ -499,7 +540,7 @@ function TaskRow({
         className={rowClassName}
       >
         {fitEdge}
-        {rowContent}
+        {rowBody}
       </motion.div>
     );
   }
@@ -539,7 +580,7 @@ function TaskRow({
       className={rowClassName}
     >
       {fitEdge}
-      {rowContent}
+      {rowBody}
     </Reorder.Item>
   );
 }
@@ -549,16 +590,20 @@ function DoneToggle({
   done,
   disabled,
   title,
+  triggerId,
   onToggle,
 }: {
   done: boolean;
   disabled?: boolean;
   title: string;
+  /** Marks the button so the done panel doesn't treat its click as "click outside". */
+  triggerId?: string;
   onToggle: () => void;
 }) {
   return (
     <button
       type="button"
+      data-done-trigger={triggerId}
       role="checkbox"
       aria-checked={done}
       aria-label={done ? `Mark “${title}” as not done` : `Mark “${title}” as done`}

@@ -14,50 +14,114 @@ export type ClockSegment = {
   over: boolean;
 };
 
+/** Minutes from the day's local midnight to an ISO timestamp (can be < 0 or ≥ 1440). */
+export function minuteOfDay(iso: string, dayDate: string): number {
+  const [y, m, d] = dayDate.split("-").map(Number);
+  const midnight = new Date(y, m - 1, d).getTime();
+  return Math.round((Date.parse(iso) - midnight) / 60000);
+}
+
+type Interval = { from: number; to: number };
+
+/** Places `minutes` from `from` onwards, stepping around `taken` (kept sorted, updated in place). */
+function packAround(taken: Interval[], from: number, minutes: number): Interval[] {
+  const pieces: Interval[] = [];
+  let pos = from;
+  let left = minutes;
+  while (left > 0) {
+    const inside = taken.find((t) => t.from <= pos && pos < t.to);
+    if (inside) {
+      pos = inside.to;
+      continue;
+    }
+    const next = taken.find((t) => t.from > pos);
+    const len = Math.min(left, next ? next.from - pos : left);
+    pieces.push({ from: pos, to: pos + len });
+    pos += len;
+    left -= len;
+  }
+  for (const p of pieces) taken.push(p);
+  taken.sort((a, b) => a.from - b.from);
+  return pieces;
+}
+
 /**
- * Builds sequential ring segments starting at `start` (minutes from midnight):
- * first all logged actuals in task order, then remaining planned work for
- * unfinished tasks. Splits any segment crossing `start + available`.
+ * Ring segments for a day.
+ * - Logged time is drawn where it happened: each log ends at the moment it was
+ *   entered. If two overlap, the newer keeps its end and the older moves before it.
+ * - Logged minutes with no log (tasks from before logs existed) are packed from
+ *   the window start, around the placed ones.
+ * - Planned work (unfinished tasks' remaining estimates) is packed from now
+ *   (or the window start, if later) on today, and from the window start on other days.
+ * - Anything outside the window is marked `over`.
  */
 export function buildClockSegments(
   tasks: TrackerTask[],
   start: number,
-  available: number | null
+  available: number | null,
+  { dayDate, nowMinute }: { dayDate: string; nowMinute: number | null }
 ): ClockSegment[] {
-  const raw: Array<{ from: number; to: number; kind: "logged" | "planned"; done: boolean }> = [];
-  let cursor = start;
+  type Raw = Interval & { kind: "logged" | "planned"; done: boolean };
+  const raw: Raw[] = [];
+  const taken: Interval[] = [];
 
+  // 1. Logs, newest first, so the newest keeps its end time.
+  const placed: Array<{ end: number; minutes: number; done: boolean }> = [];
+  const unplaced: Array<{ minutes: number; done: boolean }> = [];
   for (const t of tasks) {
-    const actual = t.actualMinutes ?? 0;
-    if (actual > 0) {
-      raw.push({ from: cursor, to: cursor + actual, kind: "logged", done: t.done });
-      cursor += actual;
+    let sum = 0;
+    for (const log of t.logs) {
+      const end = minuteOfDay(log.loggedAt, dayDate);
+      if (end < -1440 || end > 2880) continue; // entered on a far-off day: treat as unplaced
+      placed.push({ end, minutes: log.minutes, done: t.done });
+      sum += log.minutes;
     }
+    const rest = (t.actualMinutes ?? 0) - sum;
+    if (rest > 0) unplaced.push({ minutes: rest, done: t.done });
+  }
+  placed.sort((a, b) => b.end - a.end);
+  let cursor = Infinity;
+  for (const p of placed) {
+    const to = Math.min(p.end, cursor);
+    const from = to - p.minutes;
+    raw.push({ from, to, kind: "logged", done: p.done });
+    taken.push({ from, to });
+    cursor = from;
+  }
+  taken.sort((a, b) => a.from - b.from);
+
+  // 2. Logged time with no timestamp.
+  for (const u of unplaced) {
+    for (const piece of packAround(taken, start, u.minutes)) raw.push({ ...piece, kind: "logged", done: u.done });
   }
 
+  // 3. Planned work.
+  let plannedFrom = start;
+  if (nowMinute !== null) {
+    const windowEnd = start + (available ?? 0);
+    const effectiveNow = windowEnd > 1440 && nowMinute < start ? nowMinute + 1440 : nowMinute;
+    plannedFrom = Math.max(start, effectiveNow);
+  }
   for (const t of tasks) {
     if (t.done) continue;
     const rest = Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
     if (rest > 0) {
-      raw.push({ from: cursor, to: cursor + rest, kind: "planned", done: false });
-      cursor += rest;
+      for (const piece of packAround(taken, plannedFrom, rest)) raw.push({ ...piece, kind: "planned", done: false });
     }
   }
 
-  if (available === null) {
-    return raw.map((s) => ({ ...s, over: false }));
-  }
+  raw.sort((a, b) => a.from - b.from);
+  if (available === null) return raw.map((s) => ({ ...s, over: false }));
 
+  // 4. Split at the window edges.
   const windowEnd = start + available;
   const out: ClockSegment[] = [];
   for (const seg of raw) {
-    if (seg.to <= windowEnd) {
-      out.push({ ...seg, over: false });
-    } else if (seg.from >= windowEnd) {
-      out.push({ ...seg, over: true });
-    } else {
-      out.push({ ...seg, to: windowEnd, over: false });
-      out.push({ ...seg, from: windowEnd, over: true });
+    const cuts = [seg.from, ...[start, windowEnd].filter((c) => c > seg.from && c < seg.to), seg.to];
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const from = cuts[i];
+      const to = cuts[i + 1];
+      out.push({ ...seg, from, to, over: from < start || to > windowEnd });
     }
   }
   return out;
@@ -135,14 +199,16 @@ export function fitInWindow(
   return { count, windowEnd };
 }
 
-/** Whether the day can be shown on a 12-hour dial without wrapping. */
+/** Whether the day fits a 12-hour dial: the window and every segment within one 12h span. */
 export function fitsTwelveHours(
   start: number,
   available: number | null,
   segments: ClockSegment[]
 ): boolean {
   if (available !== null && available > 720) return false;
-  return segments.every((seg) => seg.to <= start + 720);
+  const lo = Math.min(start, ...segments.map((s) => s.from));
+  const hi = Math.max(start + (available ?? 0), ...segments.map((s) => s.to));
+  return hi - lo <= 720;
 }
 
 /** Minute of the day -> angle in degrees (0 = top, clockwise). */

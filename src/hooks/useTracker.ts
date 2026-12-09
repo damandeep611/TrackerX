@@ -10,6 +10,7 @@ import {
   dismissCarryIn,
   getTrackerDay,
   getTrackerHistory,
+  completeTrackerTask,
   importCarryIn,
   removeTomorrowItem,
   reorderTrackerTasks,
@@ -22,6 +23,8 @@ import { undoToast } from "@/components/ui/undo-toast";
 import { useHydrated } from "@/hooks/useHydrated";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
+import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
+import { adjustLogs, withoutDoneLogs } from "@/lib/tracker";
 import type {
   TomorrowItem,
   TrackerDayActions,
@@ -153,12 +156,22 @@ export function useTrackerActions(date: string): TrackerDayActions {
     });
   };
 
+  /** A task after a patch, with its time logs kept in step (as the server does). */
+  const patched = (t: TrackerTask, patch: TrackerTaskPatch): TrackerTask => {
+    if (patch.actualMinutes !== undefined) {
+      const logs = adjustLogs(t.logs, t.actualMinutes ?? 0, patch.actualMinutes ?? 0, new Date().toISOString());
+      return { ...t, ...patch, logs };
+    }
+    if (patch.done === false && t.done) return { ...t, ...patch, ...withoutDoneLogs(t) };
+    return { ...t, ...patch };
+  };
+
   const updateTask = (id: string, patch: TrackerTaskPatch) =>
     mutate({
       apply: mapDay((day) => ({
         ...day,
         currentTaskId: patch.done === true && day.currentTaskId === id ? null : day.currentTaskId,
-        tasks: day.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        tasks: day.tasks.map((t) => (t.id === id ? patched(t, patch) : t)),
       })),
       // Edits to a task that's still saving are sent by settleTask.
       run: () => (isTemp(id) ? Promise.resolve() : unwrap(updateTrackerTask({ taskId: id, patch }))),
@@ -184,9 +197,37 @@ export function useTrackerActions(date: string): TrackerDayActions {
         done: false,
         carry: true,
         carriedFrom: null,
+        logs: [],
       }),
 
     updateTask,
+
+    completeTask: (id, minutes) => {
+      // A task that's still saving has no server row yet: send the parts through updateTask.
+      if (isTemp(id)) {
+        const t = current()?.day.tasks.find((x) => x.id === id);
+        updateTask(id, { done: true, ...(minutes > 0 ? { actualMinutes: (t?.actualMinutes ?? 0) + minutes } : {}) });
+        return;
+      }
+      mutate({
+        apply: mapDay((day) => ({
+          ...day,
+          currentTaskId: day.currentTaskId === id ? null : day.currentTaskId,
+          tasks: day.tasks.map((t) => {
+            if (t.id !== id) return t;
+            const before = t.actualMinutes ?? 0;
+            const add = Math.min(minutes, MAX_TRACKER_TASK_MINUTES - before);
+            return {
+              ...t,
+              done: true,
+              actualMinutes: before + add > 0 ? before + add : null,
+              logs: add > 0 ? [...t.logs, { minutes: add, loggedAt: new Date().toISOString(), fromDone: true }] : t.logs,
+            };
+          }),
+        })),
+        run: () => unwrap(completeTrackerTask({ taskId: id, minutes })),
+      });
+    },
 
     deleteTask: (id) => {
       const tasks = current()?.day.tasks ?? [];

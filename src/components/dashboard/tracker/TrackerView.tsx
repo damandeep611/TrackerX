@@ -212,6 +212,7 @@ export function TrackerView({
                       readOnly={readOnly}
                       dropActive={dropOnNow}
                       onUpdate={(patch) => current && actions.updateTask(current.id, patch)}
+                      onComplete={(minutes) => current && actions.completeTask(current.id, minutes)}
                       onRelease={() => actions.setCurrent(null)}
                       onDragOut={(pt) => {
                         const over = pointIn(pt, upNextRef.current);

@@ -1,13 +1,14 @@
 "use client";
 
-import { forwardRef, useRef } from "react";
-import { motion, useDragControls } from "motion/react";
+import { forwardRef, useRef, useState } from "react";
+import { AnimatePresence, motion, useDragControls } from "motion/react";
 import { Check, CornerDownRight, GripVertical, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ProgressBar } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
+import { ease } from "@/lib/motion";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import {
@@ -15,6 +16,7 @@ import {
   type TrackerTask,
   type TrackerTaskPatch,
 } from "@/types/tracker";
+import { DONE_PANEL_SHIFT, DonePanel, doneSuggestion } from "./DonePanel";
 
 export type NowCardProps = {
   task: TrackerTask | null;
@@ -24,6 +26,8 @@ export type NowCardProps = {
   readOnly: boolean;
   dropActive: boolean;
   onUpdate: (patch: TrackerTaskPatch) => void;
+  /** Done panel: log `minutes` now and mark the task done. */
+  onComplete: (minutes: number) => void;
   onRelease: () => void;
   onDragOut?: (point: { x: number; y: number } | null) => void;
   onDragOutEnd?: (point: { x: number; y: number }) => void;
@@ -54,6 +58,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
     readOnly,
     dropActive,
     onUpdate,
+    onComplete,
     onRelease,
     onDragOut,
     onDragOutEnd,
@@ -62,6 +67,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
 ) {
   const controls = useDragControls();
   const draggingRef = useRef(false);
+  const [panelOpen, setPanelOpen] = useState(false);
 
   if (!task) {
     // Empty: one quiet line in a dashed drop zone, about the height of a filled Now card.
@@ -129,8 +135,12 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
             dropActive && "ring-2 ring-brand/50"
           )}
         >
-          <Well className="space-y-2 px-3 py-2.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+          <Well className={cn("relative space-y-2 px-3 py-2.5", panelOpen && "overflow-hidden")}>
+            <motion.div
+              className="flex flex-wrap items-center gap-x-2 gap-y-1.5"
+              animate={panelOpen ? { x: DONE_PANEL_SHIFT, opacity: 0.35 } : { x: 0, opacity: 1 }}
+              transition={{ duration: 0.32, ease: ease.out }}
+            >
               {!readOnly && (
                 <button
                   type="button"
@@ -176,7 +186,16 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
                       {item.label}
                     </Button>
                   ))}
-                  <Button type="button" size="xs" onClick={() => onUpdate({ done: true })}>
+                  <Button
+                    type="button"
+                    size="xs"
+                    data-done-trigger={task.id}
+                    aria-expanded={panelOpen}
+                    onClick={() => {
+                      if (doneSuggestion(task) === 0) onComplete(0);
+                      else setPanelOpen((o) => !o);
+                    }}
+                  >
                     <Check />
                     Done
                   </Button>
@@ -196,7 +215,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
                   </Tooltip>
                 </div>
               )}
-            </div>
+            </motion.div>
 
             <div className="tabular flex items-center gap-3 text-xs text-muted-foreground">
               <span className="shrink-0">
@@ -211,6 +230,20 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
               />
               {estimate > 0 && <span className="shrink-0">{left > 0 ? `${formatDuration(left)} left` : "0m left"}</span>}
             </div>
+            <AnimatePresence>
+              {panelOpen && (
+                <DonePanel
+                  key="done-panel"
+                  task={task}
+                  className="top-1.5 h-9"
+                  onCancel={() => setPanelOpen(false)}
+                  onComplete={(m) => {
+                    setPanelOpen(false);
+                    onComplete(m);
+                  }}
+                />
+              )}
+            </AnimatePresence>
           </Well>
         </Card>
       </motion.div>

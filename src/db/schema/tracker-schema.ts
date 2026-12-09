@@ -56,6 +56,22 @@ export const trackerTasks = pgTable("tracker_tasks", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("tracker_tasks_day_position_idx").on(t.dayId, t.position)]);
 
+/**
+ * Time added to a task, one row per entry, stamped when it was entered (the dial
+ * draws it ending then). `tracker_tasks.actual_minutes` stays the total.
+ * Ownership goes through the task's day.
+ */
+export const trackerTaskLogs = pgTable("tracker_task_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  taskId: uuid("task_id")
+    .notNull()
+    .references(() => trackerTasks.id, { onDelete: "cascade" }),
+  minutes: integer("minutes").notNull(),
+  loggedAt: timestamp("logged_at", { withTimezone: true }).defaultNow().notNull(),
+  /** Added by the done panel; removed again if the task is unticked. */
+  fromDone: boolean("from_done").default(false).notNull(),
+}, (t) => [index("tracker_task_logs_task_logged_idx").on(t.taskId, t.loggedAt)]);
+
 /** End of day → Tomorrow list. Imported into the next day as tasks when the user accepts. */
 export const trackerTomorrow = pgTable("tracker_tomorrow", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
-import { trackerDays, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
+import { trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
 import { shiftDate, summarizeDay } from "@/lib/tracker";
@@ -20,6 +20,7 @@ import {
   type TrackerDayData,
   type TrackerDaySummary,
   type TrackerTask,
+  type TrackerTimeLog,
 } from "@/types/tracker";
 
 type Result<T = object> = ({ success: true } & T) | { success: false; error: string };
@@ -116,6 +117,59 @@ async function writeOrder(tx: Tx | typeof db, dayId: string, ids: string[]) {
     .where(and(eq(trackerTasks.dayId, dayId), inArray(trackerTasks.id, ids)));
 }
 
+/** Attaches each task's time logs (one query), oldest first. */
+async function withLogs<T extends { id: string }>(tasks: T[]): Promise<Array<T & { logs: TrackerTimeLog[] }>> {
+  if (tasks.length === 0) return [];
+  const rows = await db
+    .select({
+      taskId: trackerTaskLogs.taskId,
+      minutes: trackerTaskLogs.minutes,
+      loggedAt: trackerTaskLogs.loggedAt,
+      fromDone: trackerTaskLogs.fromDone,
+    })
+    .from(trackerTaskLogs)
+    .where(inArray(trackerTaskLogs.taskId, tasks.map((t) => t.id)))
+    .orderBy(asc(trackerTaskLogs.loggedAt));
+  const byTask = new Map<string, TrackerTimeLog[]>();
+  for (const r of rows) {
+    const list = byTask.get(r.taskId) ?? [];
+    list.push({ minutes: r.minutes, loggedAt: r.loggedAt.toISOString(), fromDone: r.fromDone });
+    byTask.set(r.taskId, list);
+  }
+  return tasks.map((t) => ({ ...t, logs: byTask.get(t.id) ?? [] }));
+}
+
+/**
+ * The actual time moved from `before` to `after`: an increase is logged now,
+ * a decrease trims the newest logs first (same rule as adjustLogs on the client).
+ */
+async function writeActualChange(tx: Tx, taskId: string, before: number, after: number) {
+  const delta = after - before;
+  if (delta > 0) {
+    await tx.insert(trackerTaskLogs).values({ taskId, minutes: delta });
+    return;
+  }
+  let cut = -delta;
+  if (cut === 0) return;
+  const logs = await tx
+    .select({ id: trackerTaskLogs.id, minutes: trackerTaskLogs.minutes })
+    .from(trackerTaskLogs)
+    .where(eq(trackerTaskLogs.taskId, taskId))
+    .orderBy(desc(trackerTaskLogs.loggedAt));
+  const drop: string[] = [];
+  for (const log of logs) {
+    if (cut <= 0) break;
+    if (log.minutes <= cut) {
+      drop.push(log.id);
+      cut -= log.minutes;
+    } else {
+      await tx.update(trackerTaskLogs).set({ minutes: log.minutes - cut }).where(eq(trackerTaskLogs.id, log.id));
+      cut = 0;
+    }
+  }
+  if (drop.length > 0) await tx.delete(trackerTaskLogs).where(inArray(trackerTaskLogs.id, drop));
+}
+
 /** What the previous tracked day left for `date`: unfinished tasks marked "carry" + its Tomorrow list. */
 async function computeCarryIn(userId: string, date: string): Promise<TrackerCarryIn | null> {
   const [prev] = await db
@@ -141,7 +195,8 @@ async function computeCarryIn(userId: string, date: string): Promise<TrackerCarr
     db.select(tomorrowCols).from(trackerTomorrow).where(eq(trackerTomorrow.dayId, prev.id)).orderBy(asc(trackerTomorrow.position)),
   ]);
   if (carried.length === 0 && planned.length === 0) return null;
-  return { fromDate: prev.date, carried, planned };
+  // Carried tasks start fresh on the new day, so they bring no time logs.
+  return { fromDate: prev.date, carried: carried.map((c) => ({ ...c, logs: [] })), planned };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -160,7 +215,12 @@ export async function getTrackerDay(date: string): Promise<TrackerDayData> {
 
   const [tasks, tomorrow, reminder]: [TrackerTask[], TomorrowItem[], string | null] = row
     ? await Promise.all([
-        db.select(taskCols).from(trackerTasks).where(eq(trackerTasks.dayId, row.id)).orderBy(asc(trackerTasks.position)),
+        db
+          .select(taskCols)
+          .from(trackerTasks)
+          .where(eq(trackerTasks.dayId, row.id))
+          .orderBy(asc(trackerTasks.position))
+          .then(withLogs),
         db.select(tomorrowCols).from(trackerTomorrow).where(eq(trackerTomorrow.dayId, row.id)).orderBy(asc(trackerTomorrow.position)),
         Promise.resolve(row.reminder),
       ])
@@ -206,7 +266,8 @@ export async function getTrackerHistory(): Promise<TrackerDaySummary[]> {
   const byDay = new Map<string, TrackerTask[]>();
   for (const { dayId, ...t } of tasks) {
     const list = byDay.get(dayId) ?? [];
-    list.push(t);
+    // Summaries only use the totals, so logs aren't loaded here.
+    list.push({ ...t, logs: [] });
     byDay.set(dayId, list);
   }
   return days.map((d) =>
@@ -265,6 +326,17 @@ const addTaskInput = z.object({
   carriedFrom: zDateKey.nullable().optional(),
   /** Insert at this index (Undo of a delete); appended when omitted. */
   index: z.number().int().min(0).max(MAX_TASKS_PER_DAY).optional(),
+  /** Undo of a delete: the task's time logs, so the dial keeps their times. */
+  logs: z
+    .array(
+      z.object({
+        minutes: z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES),
+        loggedAt: z.iso.datetime({ offset: true }),
+        fromDone: z.boolean(),
+      })
+    )
+    .max(200)
+    .optional(),
 });
 
 export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promise<Result<{ task: TrackerTask }>> {
@@ -296,12 +368,19 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
       })
       .returning(taskCols);
 
+    const logs = data.logs ?? [];
+    if (logs.length > 0) {
+      await tx.insert(trackerTaskLogs).values(
+        logs.map((l) => ({ taskId: task.id, minutes: l.minutes, loggedAt: new Date(l.loggedAt), fromDone: l.fromDone }))
+      );
+    }
+
     if (index < existing.length) {
       const ids = existing.map((r) => r.id);
       ids.splice(index, 0, task.id);
       await writeOrder(tx, dayId, ids);
     }
-    return { success: true as const, task };
+    return { success: true as const, task: { ...task, logs } };
   });
 }
 
@@ -354,9 +433,27 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
   if (!data) return fail(INVALID);
   return guard(async () => {
     const task = await getOwnedTrackerTask(data.taskId, userId);
-    const patch = Object.fromEntries(Object.entries(data.patch).filter(([, v]) => v !== undefined));
+    const patch: Record<string, unknown> = Object.fromEntries(
+      Object.entries(data.patch).filter(([, v]) => v !== undefined)
+    );
     if (Object.keys(patch).length > 0) {
       await db.transaction(async (tx) => {
+        const [row] = await tx
+          .select({ actual: trackerTasks.actualMinutes, done: trackerTasks.done })
+          .from(trackerTasks)
+          .where(eq(trackerTasks.id, task.id));
+        const before = row?.actual ?? 0;
+        if (data.patch.actualMinutes !== undefined) {
+          await writeActualChange(tx, task.id, before, data.patch.actualMinutes ?? 0);
+        } else if (data.patch.done === false && row?.done) {
+          // Unticking: take back only the time the done panel added.
+          const added = await tx
+            .delete(trackerTaskLogs)
+            .where(and(eq(trackerTaskLogs.taskId, task.id), eq(trackerTaskLogs.fromDone, true)))
+            .returning({ minutes: trackerTaskLogs.minutes });
+          const removed = added.reduce((sum, l) => sum + l.minutes, 0);
+          if (removed > 0) patch.actualMinutes = before - removed > 0 ? before - removed : null;
+        }
         await tx.update(trackerTasks).set(patch).where(eq(trackerTasks.id, task.id));
         if (data.patch.done === true) {
           await tx
@@ -366,6 +463,42 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
         }
       });
     }
+    return { success: true };
+  });
+}
+
+const completeInput = z.object({
+  taskId: zId,
+  /** Time to log now (0 = just mark it done). */
+  minutes: z.number().int().min(0).max(MAX_TRACKER_TASK_MINUTES),
+});
+
+/** Done panel: log `minutes` now and mark the task done, in one write. */
+export async function completeTrackerTask(input: z.input<typeof completeInput>): Promise<Result> {
+  const userId = await requireUser();
+  const data = tryParseInput(completeInput, input);
+  if (!data) return fail(INVALID);
+  return guard(async () => {
+    const task = await getOwnedTrackerTask(data.taskId, userId);
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({ actual: trackerTasks.actualMinutes })
+        .from(trackerTasks)
+        .where(eq(trackerTasks.id, task.id));
+      const before = row?.actual ?? 0;
+      const minutes = Math.min(data.minutes, MAX_TRACKER_TASK_MINUTES - before);
+      if (minutes > 0) {
+        await tx.insert(trackerTaskLogs).values({ taskId: task.id, minutes, fromDone: true });
+      }
+      await tx
+        .update(trackerTasks)
+        .set({ done: true, actualMinutes: before + minutes > 0 ? before + minutes : null })
+        .where(eq(trackerTasks.id, task.id));
+      await tx
+        .update(trackerDays)
+        .set({ currentTaskId: null })
+        .where(and(eq(trackerDays.id, task.dayId), eq(trackerDays.currentTaskId, task.id)));
+    });
     return { success: true };
   });
 }

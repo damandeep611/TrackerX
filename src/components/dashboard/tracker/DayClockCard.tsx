@@ -80,7 +80,7 @@ export function DayClockCard({
 
   const start = day.availableFrom ?? DEFAULT_WINDOW_START;
   const hasWindow = day.availableFrom !== null && day.availableMinutes !== null;
-  const segments = buildClockSegments(day.tasks, start, day.availableMinutes);
+  const segments = buildClockSegments(day.tasks, start, day.availableMinutes, { dayDate: day.date, nowMinute });
   const fits = fitsTwelveHours(start, day.availableMinutes, segments);
   const mode: DialMode = pref === "12h" && fits ? "12h" : "24h";
   const numbers = dayClockNumbers(day, nowMinute);
