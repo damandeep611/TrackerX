@@ -22,6 +22,42 @@ export function parseTrackerDuration(input: string, max = MAX_TRACKER_TASK_MINUT
   return minutes;
 }
 
+const DAY_MINUTES = 24 * 60;
+
+/**
+ * Most logged time a day can hold: today, only the time since midnight (time is
+ * logged after it happened); a past day, 24h; a future day, nothing.
+ * Estimates aren't capped: a plan can be unrealistic, logged time can't.
+ */
+export function dayLogCap(date: string, today: string, nowMinute: number): number {
+  if (date < today) return DAY_MINUTES;
+  if (date > today) return 0;
+  return Math.max(0, Math.min(DAY_MINUTES, nowMinute));
+}
+
+/** Logged time on a day: the sum of its tasks' actual minutes. */
+export function dayLogged(tasks: ReadonlyArray<Pick<TrackerTask, "actualMinutes">>): number {
+  return tasks.reduce((sum, t) => sum + (t.actualMinutes ?? 0), 0);
+}
+
+/** Minutes that can still be logged on a day (never below 0). */
+export function dayLogRoom(
+  date: string,
+  today: string,
+  nowMinute: number,
+  tasks: ReadonlyArray<Pick<TrackerTask, "actualMinutes">>
+): number {
+  return Math.max(0, dayLogCap(date, today, nowMinute) - dayLogged(tasks));
+}
+
+/** Why an entry was refused: the day has only `room` minutes left to log. */
+export function dayFullMessage(room: number, isToday: boolean): string {
+  if (room <= 0) return isToday ? "Everything up to now is already logged" : "This day already has 24h logged";
+  return isToday
+    ? `Only ${formatDuration(room)} of today is left to log so far`
+    : `Only ${formatDuration(room)} is left to log on this day`;
+}
+
 /** formatDuration, or a placeholder for "not set". */
 export function formatMaybe(minutes: number | null | undefined, empty = "—"): string {
   return minutes ? formatDuration(minutes) : empty;

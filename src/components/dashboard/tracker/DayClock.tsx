@@ -1,5 +1,9 @@
 "use client";
 
+import { useEffect } from "react";
+import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
+import { RollingText } from "@/components/ui/metric";
+import { ease } from "@/lib/motion";
 import { DIAL_SPAN, formatClock, minuteToAngle, type ClockSegment, type DialMode } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { cn } from "@/lib/utils";
@@ -52,6 +56,49 @@ function arcPath(m1: number, m2: number, mode: DialMode, radius = R): string {
   const p2 = polar(a1 + sweep, radius);
   const largeArc = sweep > 180 ? 1 : 0;
   return `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+}
+
+/**
+ * One segment of the ring. When its minutes change (time logged, a task done)
+ * both ends glide to the new spot instead of jumping.
+ */
+function Arc({
+  from,
+  to,
+  mode,
+  stroke,
+  opacity,
+}: {
+  from: number;
+  to: number;
+  mode: DialMode;
+  stroke: string;
+  opacity: number;
+}) {
+  const reduce = useReducedMotion();
+  const start = useMotionValue(from);
+  const end = useMotionValue(to);
+  useEffect(() => {
+    const opts = { duration: reduce ? 0 : 0.6, ease: ease.out };
+    const a = animate(start, from, opts);
+    const b = animate(end, to, opts);
+    return () => {
+      a.stop();
+      b.stop();
+    };
+  }, [from, to, start, end, reduce]);
+  const d = useTransform(() => arcPath(start.get(), end.get(), mode));
+  return (
+    <motion.path
+      d={d}
+      stroke={stroke}
+      strokeOpacity={opacity}
+      strokeWidth={STROKE}
+      strokeLinecap="round"
+      fill="none"
+      style={{ transition: "stroke 0.3s ease-out" }}
+    />
+  );
 }
 
 function angleGap(a: number, b: number): number {
@@ -171,17 +218,8 @@ export function DayClock({
             const s2 = seg.to - 3;
             if (s2 - s1 < 7) return null;
             const { stroke, opacity } = segmentStyle(seg, isPast);
-            return (
-              <path
-                key={i}
-                d={arcPath(s1, s2, mode)}
-                stroke={stroke}
-                strokeOpacity={opacity}
-                strokeWidth={STROKE}
-                strokeLinecap="round"
-                fill="none"
-              />
-            );
+            // Keyed by place + mode: a mode switch redraws, a time change glides.
+            return <Arc key={`${mode}-${i}`} from={s1} to={s2} mode={mode} stroke={stroke} opacity={opacity} />;
           })}
 
           {showWindow &&
@@ -265,7 +303,7 @@ export function DayClock({
           )}
 
           <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5">
-            <span className="tabular text-[26px] leading-none font-medium text-foreground">{centerValue}</span>
+            <RollingText value={centerValue} className="tabular text-[26px] leading-none font-medium text-foreground" />
             <span className="text-xs text-muted-foreground">{centerLabel}</span>
           </div>
         </div>

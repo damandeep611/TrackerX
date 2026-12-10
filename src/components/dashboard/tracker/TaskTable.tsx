@@ -33,7 +33,7 @@ import { duration, ease, spring } from "@/lib/motion";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import type { TrackerDayActions, TrackerTask } from "@/types/tracker";
-import { DONE_PANEL_SHIFT, DonePanel, doneSuggestion } from "./DonePanel";
+import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
 
 /**
@@ -46,8 +46,19 @@ const GRID_ONE_ACTION = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr
 const GRID_TWO_ACTIONS = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_3.625rem]");
 
 /** Row actions show on hover/focus where there is hover, and always on touch. */
-const REVEAL_ON_HOVER =
-  "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 data-[state=open]:opacity-100";
+const REVEAL_ON_HOVER = cn(
+  "transition-[opacity,translate,background-color,color] duration-150 ease-out",
+  "[@media(hover:hover)]:translate-x-1 [@media(hover:hover)]:opacity-0",
+  "[@media(hover:hover)]:group-hover:translate-x-0 [@media(hover:hover)]:group-hover:opacity-100",
+  "[@media(hover:hover)]:group-focus-within:translate-x-0 [@media(hover:hover)]:group-focus-within:opacity-100",
+  "data-[state=open]:translate-x-0 data-[state=open]:opacity-100"
+);
+
+const ADD_PLUS =
+  "size-3.5 transition-[rotate,color] duration-200 ease-out group-focus-within/add:rotate-90 group-focus-within/add:text-brand";
+
+/** A row leaving its list folds up. */
+const ROW_EXIT = { opacity: 0, height: 0, transition: { duration: 0.26, ease: [0.4, 0, 0.2, 1] as const } };
 
 /**
  * The day's tasks, in your order. Edit any cell in place, drag the number
@@ -75,6 +86,7 @@ export function TaskTable({
   onDragOverTarget,
   fitMarker,
   footer,
+  logRoom = null,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
@@ -100,6 +112,8 @@ export function TaskTable({
   fitMarker?: { count: number; label: string } | null;
   /** Shown under the list, also while collapsed (the Done card holds Wrap up). */
   footer?: ReactNode;
+  /** Minutes the day can still take (`dayLogRoom`), for the done panel; null = not known. */
+  logRoom?: number | null;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const preDragOrderRef = useRef<string[] | null>(null);
@@ -155,6 +169,7 @@ export function TaskTable({
           dayDate={dayDate}
           readOnly={readOnly}
           reorderable={reorderable}
+          logRoom={logRoom}
           onUpdate={(patch) => actions.updateTask(task.id, patch)}
           onComplete={(minutes) => actions.completeTask(task.id, minutes)}
           onDelete={() => actions.deleteTask(task.id)}
@@ -276,6 +291,7 @@ function TaskRow({
   dayDate,
   readOnly,
   reorderable,
+  logRoom,
   onUpdate,
   onComplete,
   onDelete,
@@ -296,6 +312,7 @@ function TaskRow({
   dayDate?: string;
   readOnly?: boolean;
   reorderable: boolean;
+  logRoom: number | null;
   onUpdate: (patch: Partial<TrackerTask>) => void;
   onComplete: (minutes: number) => void;
   onDelete: () => void;
@@ -309,11 +326,15 @@ function TaskRow({
   const controls = useDragControls();
   const [dragging, setDragging] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  // Tick and settle: the check draws and the title strikes through, then the row moves to Done.
+  const { settlingId, settle } = useSettle(onComplete);
+  const settling = settlingId === task.id;
 
   // Ticking an open task opens the done panel (unless there's nothing left to log); unticking is direct.
   const toggleDone = () => {
+    if (settling) return;
     if (task.done) onUpdate({ done: false });
-    else if (doneSuggestion(task) === 0) onComplete(0);
+    else if (doneSuggestion(task) === 0) settle(task.id, 0);
     else setPanelOpen((o) => !o);
   };
   const wasOverRef = useRef(false);
@@ -403,7 +424,7 @@ function TaskRow({
       )}
 
         <DoneToggle
-          done={task.done}
+          done={task.done || settling}
           disabled={readOnly}
           title={task.title}
           triggerId={task.id}
@@ -417,6 +438,7 @@ function TaskRow({
           transition={{ duration: duration.slow, ease: ease.out }}
         >
           <div className="flex min-h-7 min-w-0 items-center gap-2">
+            <span className="relative min-w-0">
             <InlineText
               value={task.title}
               onCommit={(title) => onUpdate({ title })}
@@ -425,10 +447,12 @@ function TaskRow({
               maxLength={200}
               aria-label="Task"
               className={cn(
-                "truncate text-[11.5px] font-medium text-foreground",
-                task.done && "text-muted-foreground"
+                "truncate text-[11.5px] font-medium text-foreground transition-colors duration-300",
+                (task.done || settling) && "text-muted-foreground"
               )}
             />
+            {settling && <StrikeLine />}
+            </span>
             {task.carriedFrom && (
               <span
                 title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}
@@ -460,14 +484,28 @@ function TaskRow({
             <span className="px-0.5 text-subtle-foreground" aria-hidden>
               /
             </span>
-            <DurationField
-              value={task.actualMinutes}
-              onCommit={(m) => onUpdate({ actualMinutes: m })}
-              readOnly={readOnly}
-              placeholder={readOnly ? "—" : "add"}
-              aria-label={`Actual time for ${task.title}`}
-              className={cn("w-[4.25rem] text-left", task.actualMinutes ? "font-medium" : "")}
-            />
+            <span className="relative">
+              {/* A brief wash each time the actual time changes (not on first render). */}
+              <AnimatePresence initial={false}>
+                <motion.span
+                  key={task.actualMinutes ?? 0}
+                  aria-hidden
+                  className="pointer-events-none absolute inset-0 rounded-md bg-brand-soft"
+                  initial={{ opacity: 1 }}
+                  animate={{ opacity: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 1, ease: "easeOut" }}
+                />
+              </AnimatePresence>
+              <DurationField
+                value={task.actualMinutes}
+                onCommit={(m) => onUpdate({ actualMinutes: m })}
+                readOnly={readOnly}
+                placeholder={readOnly ? "—" : "add"}
+                aria-label={`Actual time for ${task.title}`}
+                className={cn("relative w-[4.25rem] text-left", task.actualMinutes ? "font-medium" : "")}
+              />
+            </span>
           </div>
           {over !== 0 && (
             <span className="tabular px-1.5 text-[11px] text-subtle-foreground" title="Compared with the estimate">
@@ -509,6 +547,16 @@ function TaskRow({
   // While the done panel is open the row slides a little left and dims under it.
   const rowBody = (
     <>
+      {/* A task that just landed in Done gets a short green wash (rows there on first render don't). */}
+      {task.done && (
+        <motion.span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 rounded-lg bg-success-soft"
+          initial={{ opacity: 1 }}
+          animate={{ opacity: 0 }}
+          transition={{ duration: 1.2, delay: 0.15, ease: "easeOut" }}
+        />
+      )}
       <div className={cn(panelOpen && "overflow-hidden")}>
         <motion.div
           animate={panelOpen ? { x: DONE_PANEL_SHIFT, opacity: 0.35 } : { x: 0, opacity: 1 }}
@@ -522,11 +570,12 @@ function TaskRow({
           <DonePanel
             key="done-panel"
             task={task}
+            dayRoom={logRoom}
             className="inset-y-0.5"
             onCancel={() => setPanelOpen(false)}
             onComplete={(m) => {
               setPanelOpen(false);
-              onComplete(m);
+              settle(task.id, m);
             }}
           />
         )}
@@ -540,7 +589,7 @@ function TaskRow({
         onKeyDown={onKeyDown}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
-        exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
+        exit={ROW_EXIT}
         className={rowClassName}
       >
         {fitEdge}
@@ -580,7 +629,7 @@ function TaskRow({
       onKeyDown={onKeyDown}
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
-      exit={{ opacity: 0, height: 0, transition: { duration: duration.fast } }}
+      exit={ROW_EXIT}
       className={rowClassName}
     >
       {fitEdge}
@@ -614,23 +663,31 @@ function DoneToggle({
       disabled={disabled}
       onClick={onToggle}
       className={cn(
-        "relative mt-[5px] flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-colors duration-200 focus-visible:ring-[3px] focus-visible:ring-ring sm:mx-auto",
+        "group/check relative mt-[5px] flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-[background-color,border-color,transform] duration-200 focus-visible:ring-[3px] focus-visible:ring-ring enabled:active:scale-90 sm:mx-auto",
         done
           ? "border-success bg-success text-white"
           : "border-border-strong bg-transparent enabled:hover:border-success/70 enabled:hover:bg-success-soft",
         disabled && "cursor-default"
       )}
     >
+      {/* Hover preview: a faint check says what a click will do. */}
+      {!done && !disabled && (
+        <Check
+          aria-hidden
+          className="size-3 text-success opacity-0 transition-opacity duration-150 [@media(hover:hover)]:group-hover/check:opacity-70"
+          strokeWidth={3}
+        />
+      )}
       <AnimatePresence initial={false}>
         {done && (
           <motion.span
             key="check"
-            initial={{ scale: 0.3, opacity: 0 }}
+            initial={{ scale: 0.6, opacity: 0 }}
             animate={{ scale: 1, opacity: 1, transition: spring }}
             exit={{ scale: 0.5, opacity: 0, transition: { duration: duration.fast } }}
-            className="flex"
+            className="absolute inset-0 flex items-center justify-center"
           >
-            <Check className="size-3" strokeWidth={3} />
+            <DrawnCheck className="size-3" />
           </motion.span>
         )}
       </AnimatePresence>
@@ -746,13 +803,14 @@ function AddTaskRow({
       className={cn(
         grid,
         "mt-1 flex items-center gap-2 rounded-lg border border-dashed border-border-strong/60 px-2 py-1.5 transition-colors",
-        "focus-within:border-solid focus-within:border-border-strong focus-within:bg-card dark:focus-within:bg-surface-3/40"
+        "group/add focus-within:border-solid focus-within:border-border-strong focus-within:bg-card dark:focus-within:bg-surface-3/40"
       )}
     >
+      {/* The + turns a quarter while you type. */}
       <span className="hidden justify-center text-subtle-foreground sm:flex">
-        <Plus className="size-3.5" aria-hidden />
+        <Plus className={ADD_PLUS} aria-hidden />
       </span>
-      <Plus className="size-4 shrink-0 text-subtle-foreground sm:hidden" aria-hidden />
+      <Plus className={cn(ADD_PLUS, "size-4 shrink-0 text-subtle-foreground sm:hidden")} aria-hidden />
       <input
         ref={titleRef}
         id={ADD_TASK_INPUT_ID}

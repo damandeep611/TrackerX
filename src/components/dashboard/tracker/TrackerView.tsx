@@ -12,7 +12,8 @@ import { useDialMode } from "@/hooks/useDialMode";
 import { useNowMinute } from "@/hooks/useNowMinute";
 import { fitInWindow, formatClock } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
-import { relativeDayLabel, shiftDate } from "@/lib/tracker";
+import { dayLogRoom, relativeDayLabel, shiftDate } from "@/lib/tracker";
+import { RollingText } from "@/components/ui/metric";
 import type { TrackerCarryIn, TrackerDay, TrackerDayActions, TrackerDaySummary } from "@/types/tracker";
 import { CarryInBanner } from "./CarryInBanner";
 import { DayClockCard } from "./DayClockCard";
@@ -73,6 +74,8 @@ export function TrackerView({
   const nowMinute = useNowMinute();
   const [dialMode] = useDialMode();
   const readOnly = loading || (!isToday && editingPast !== day.date);
+  // What the day can still take in logged time (today: up to now; a past day: 24h).
+  const logRoom = nowMinute === null ? null : dayLogRoom(day.date, today, nowMinute, day.tasks);
   const go = (d: string) => {
     setEditingPast(null);
     onNavigate(d);
@@ -236,6 +239,7 @@ export function TrackerView({
                       dayDate={day.date}
                       readOnly={readOnly}
                       dropActive={dropOnNow}
+                      logRoom={logRoom}
                       onUpdate={(patch) => current && actions.updateTask(current.id, patch)}
                       onComplete={(minutes) => current && actions.completeTask(current.id, minutes)}
                       onRelease={() => actions.setCurrent(null)}
@@ -263,6 +267,7 @@ export function TrackerView({
                       onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
                       dropTarget={nowRef}
                       fitMarker={fitMarker}
+                      logRoom={logRoom}
                       onDropOnTarget={(taskId) => actions.setCurrent(taskId)}
                       onDragOverTarget={setDropOnNow}
                       actions={{
@@ -306,7 +311,7 @@ export function TrackerView({
                         actions={actions}
                         headerRight={
                           <span className="tabular text-xs text-muted-foreground">
-                            {done.length}
+                            <RollingText value={String(done.length)} />
                             {doneActual > 0 ? ` · ${formatDuration(doneActual)}` : ""}
                             {hasDrift && (
                               <>

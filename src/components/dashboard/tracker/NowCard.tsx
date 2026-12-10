@@ -6,7 +6,7 @@ import { Check, CornerDownRight, GripVertical, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ProgressBar } from "@/components/ui/metric";
+import { ProgressBar, RollingText } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
@@ -16,7 +16,7 @@ import {
   type TrackerTask,
   type TrackerTaskPatch,
 } from "@/types/tracker";
-import { DONE_PANEL_SHIFT, DonePanel, doneSuggestion } from "./DonePanel";
+import { DONE_PANEL_SHIFT, DonePanel, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 
 export type NowCardProps = {
   task: TrackerTask | null;
@@ -25,6 +25,8 @@ export type NowCardProps = {
   dayDate?: string;
   readOnly: boolean;
   dropActive: boolean;
+  /** Minutes the day can still take (`dayLogRoom`); null = not known yet. */
+  logRoom?: number | null;
   onUpdate: (patch: TrackerTaskPatch) => void;
   /** Done panel: log `minutes` now and mark the task done. */
   onComplete: (minutes: number) => void;
@@ -57,6 +59,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
     dayDate,
     readOnly,
     dropActive,
+    logRoom = null,
     onUpdate,
     onComplete,
     onRelease,
@@ -68,6 +71,9 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
   const controls = useDragControls();
   const draggingRef = useRef(false);
   const [panelOpen, setPanelOpen] = useState(false);
+  // "+15m" that floats up from the button just pressed; key restarts it on each press.
+  const [float, setFloat] = useState<{ key: number; index: number } | null>(null);
+  const { settlingId, settle } = useSettle(onComplete);
 
   if (!task) {
     // Empty: one quiet line in a dashed drop zone, about the height of a filled Now card.
@@ -101,6 +107,7 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
     );
   }
 
+  const settling = settlingId === task.id;
   const actual = task.actualMinutes ?? 0;
   const estimate = task.estimateMinutes ?? 0;
   const left = Math.max(0, estimate - actual);
@@ -135,7 +142,13 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
             dropActive && "ring-2 ring-brand/50"
           )}
         >
-          <Well className={cn("relative space-y-2 px-3 py-2.5", panelOpen && "overflow-hidden")}>
+          <Well
+            className={cn(
+              "relative space-y-2 px-3 py-2.5 transition-colors duration-300",
+              panelOpen && "overflow-hidden",
+              settling && "border-success/60 bg-success-soft"
+            )}
+          >
             <motion.div
               className="flex flex-wrap items-center gap-x-2 gap-y-1.5"
               animate={panelOpen ? { x: DONE_PANEL_SHIFT, opacity: 0.35 } : { x: 0, opacity: 1 }}
@@ -157,7 +170,15 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
               <span className="shrink-0 text-[11px] font-medium tracking-wider text-brand uppercase">
                 {dropActive ? "Drop to swap" : "Now"}
               </span>
-              <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{task.title}</h2>
+              <h2
+                className={cn(
+                  "relative min-w-0 truncate text-sm font-semibold transition-colors duration-300",
+                  settling ? "text-muted-foreground" : "text-foreground"
+                )}
+              >
+                {task.title}
+                {settling && <StrikeLine />}
+              </h2>
               {carriedLabel && (
                 <span
                   title={carriedTitle}
@@ -170,29 +191,52 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
 
               {!readOnly && (
                 <div className="ml-auto flex shrink-0 items-center gap-1">
-                  {QUICK_ADD.map((item) => (
-                    <Button
-                      key={item.minutes}
-                      type="button"
-                      size="xs"
-                      variant="secondary"
-                      className="tabular rounded-full px-2.5"
-                      onClick={() =>
-                        onUpdate({
-                          actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, actual + item.minutes),
-                        })
-                      }
-                    >
-                      {item.label}
-                    </Button>
-                  ))}
+                  {QUICK_ADD.map((item, index) => {
+                    const full = logRoom !== null && item.minutes > logRoom;
+                    return (
+                      <span key={item.minutes} className="relative">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="secondary"
+                          disabled={full}
+                          title={full ? "Doesn't fit in the day's logged time" : undefined}
+                          className="tabular rounded-full px-2.5"
+                          onClick={() => {
+                            onUpdate({
+                              actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, actual + item.minutes),
+                            });
+                            setFloat({ key: Date.now(), index });
+                          }}
+                        >
+                          {item.label}
+                        </Button>
+                        <AnimatePresence>
+                          {float?.index === index && (
+                            <motion.span
+                              key={float.key}
+                              aria-hidden
+                              className="tabular pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 text-[11px] font-semibold text-brand"
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: [0, 1, 0], y: -16 }}
+                              transition={{ duration: 0.75, ease: "easeOut" }}
+                              onAnimationComplete={() => setFloat((f) => (f?.key === float.key ? null : f))}
+                            >
+                              {item.label}
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </span>
+                    );
+                  })}
                   <Button
                     type="button"
                     size="xs"
                     data-done-trigger={task.id}
                     aria-expanded={panelOpen}
                     onClick={() => {
-                      if (doneSuggestion(task) === 0) onComplete(0);
+                      if (settling) return;
+                      if (doneSuggestion(task) === 0) settle(task.id, 0);
                       else setPanelOpen((o) => !o);
                     }}
                   >
@@ -219,13 +263,14 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
 
             <div className="tabular flex items-center gap-3 text-xs text-muted-foreground">
               <span className="shrink-0">
-                <span className="font-medium text-foreground">{actual > 0 ? formatDuration(actual) : "0m"}</span>
+                <RollingText value={actual > 0 ? formatDuration(actual) : "0m"} className="font-medium text-foreground" />
                 {estimate > 0 ? ` of ${formatDuration(estimate)}` : " logged"}
               </span>
               <ProgressBar
                 value={actual}
                 max={estimate > 0 ? estimate : Math.max(actual, 1)}
                 label={`Progress on ${task.title}`}
+                glowOnChange
                 className="flex-1"
               />
               {estimate > 0 && <span className="shrink-0">{left > 0 ? `${formatDuration(left)} left` : "0m left"}</span>}
@@ -235,11 +280,12 @@ export const NowCard = forwardRef<HTMLDivElement, NowCardProps>(function NowCard
                 <DonePanel
                   key="done-panel"
                   task={task}
+                  dayRoom={logRoom}
                   className="top-1.5 h-9"
                   onCancel={() => setPanelOpen(false)}
                   onComplete={(m) => {
                     setPanelOpen(false);
-                    onComplete(m);
+                    settle(task.id, m);
                   }}
                 />
               )}

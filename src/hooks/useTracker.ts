@@ -24,7 +24,7 @@ import { useHydrated } from "@/hooks/useHydrated";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
-import { adjustLogs, withoutDoneLogs } from "@/lib/tracker";
+import { adjustLogs, dayFullMessage, dayLogRoom, withoutDoneLogs } from "@/lib/tracker";
 import type {
   TomorrowItem,
   TrackerDayActions,
@@ -143,6 +143,8 @@ export function useTrackerActions(date: string): TrackerDayActions {
   };
 
   const insertTask = (input: NewTask) => {
+    // Undo of a delete brings the task's time back: it must still fit in the day.
+    if (!fitsInDay(input.actualMinutes ?? 0)) return;
     const id = tempId();
     const { index, ...fields } = input;
     mutate({
@@ -166,7 +168,26 @@ export function useTrackerActions(date: string): TrackerDayActions {
     return { ...t, ...patch };
   };
 
-  const updateTask = (id: string, patch: TrackerTaskPatch) =>
+  /**
+   * True when `add` more minutes fit in the day (see `dayLogCap`); otherwise
+   * says why in a toast. The server checks the same rule.
+   */
+  const fitsInDay = (add: number) => {
+    const tasks = current()?.day.tasks;
+    if (add <= 0 || !tasks) return true;
+    const now = new Date();
+    const today = localDateKey(now);
+    const room = dayLogRoom(date, today, now.getHours() * 60 + now.getMinutes(), tasks);
+    if (add <= room) return true;
+    toast.error(dayFullMessage(room, date === today));
+    return false;
+  };
+
+  const updateTask = (id: string, patch: TrackerTaskPatch) => {
+    if (patch.actualMinutes !== undefined) {
+      const t = current()?.day.tasks.find((x) => x.id === id);
+      if (t && !fitsInDay((patch.actualMinutes ?? 0) - (t.actualMinutes ?? 0))) return;
+    }
     mutate({
       apply: mapDay((day) => ({
         ...day,
@@ -176,6 +197,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
       // Edits to a task that's still saving are sent by settleTask.
       run: () => (isTemp(id) ? Promise.resolve() : unwrap(updateTrackerTask({ taskId: id, patch }))),
     });
+  };
 
   const settleTomorrow = (temp: string, saved: TomorrowItem) =>
     qc.setQueryData<TrackerDayData>(key, (d) =>
@@ -203,6 +225,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
     updateTask,
 
     completeTask: (id, minutes) => {
+      if (!fitsInDay(minutes)) return;
       // A task that's still saving has no server row yet: send the parts through updateTask.
       if (isTemp(id)) {
         const t = current()?.day.tasks.find((x) => x.id === id);

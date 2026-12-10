@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { animate, useInView, useReducedMotion } from "motion/react"
+import { AnimatePresence, animate, motion, useInView, useReducedMotion } from "motion/react"
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react"
 
 import { cn } from "@/lib/utils"
@@ -258,12 +258,15 @@ function ProgressBar({
   value,
   max = 100,
   color = "var(--brand)",
+  glowOnChange = false,
   className,
   label,
 }: {
   value: number
   max?: number
   color?: string
+  /** Brighten the fill for a moment each time `value` changes (not on first render). */
+  glowOnChange?: boolean
   className?: string
   label?: string
 }) {
@@ -278,11 +281,47 @@ function ProgressBar({
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)}
     >
       <div
-        className="h-full rounded-full transition-[width] duration-700 ease-out"
+        className="relative h-full rounded-full transition-[width] duration-700 ease-out"
         style={{ width: `${pct}%`, background: color }}
-      />
+      >
+        {glowOnChange && (
+          <AnimatePresence initial={false}>
+            <motion.span
+              key={value}
+              aria-hidden
+              className="absolute inset-0 rounded-full bg-white/45"
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              transition={{ duration: 0.9, ease: "easeOut" }}
+            />
+          </AnimatePresence>
+        )}
+      </div>
     </div>
   )
 }
 
-export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, SegmentedProgress, ProgressBar }
+/* -------------------------------------------------------------------------- */
+/* RollingText: the new value rises in, the old one rises out. Still on mount. */
+/* -------------------------------------------------------------------------- */
+
+function RollingText({ value, className }: { value: string; className?: string }) {
+  return (
+    <span className={cn("relative inline-flex overflow-hidden align-bottom", className)}>
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span
+          key={value}
+          className="inline-block"
+          initial={{ y: "70%", opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: "-70%", opacity: 0 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  )
+}
+
+export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, SegmentedProgress, ProgressBar, RollingText }

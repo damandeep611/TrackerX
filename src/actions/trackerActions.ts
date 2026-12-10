@@ -6,8 +6,8 @@ import { db } from "@/db/drizzle";
 import { trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
-import { shiftDate, summarizeDay } from "@/lib/tracker";
-import { getUserToday } from "@/lib/user-today";
+import { dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
+import { getUserNow, getUserToday } from "@/lib/user-today";
 import { parseInput, tryParseInput, zDateKey, zId, zOptionalText, zText } from "@/lib/validation";
 import {
   MAX_AVAILABLE_MINUTES,
@@ -51,14 +51,39 @@ const tomorrowCols = {
   estimateMinutes: trackerTomorrow.estimateMinutes,
 };
 
-/** Runs a mutation; "not found / not yours" becomes a result instead of a throw. */
+/** More time than the day can hold (see `dayLogCap`); the message goes to the toast. */
+class DayLimitError extends Error {}
+
+/** Runs a mutation; "not found / not yours" and "day is full" become a result instead of a throw. */
 async function guard<T extends object>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof NotFoundError) return fail(e.message);
+    if (e instanceof NotFoundError || e instanceof DayLimitError) return fail(e.message);
     throw e;
   }
+}
+
+/** Slack for the browser's clock running a little ahead of the server's. */
+const CLOCK_GRACE_MINUTES = 2;
+
+/** Row lock on the day, so two entries at once can't both slip past the cap. Take it before reading a task's time. */
+async function lockDay(tx: Tx, dayId: string) {
+  await tx.select({ id: trackerDays.id }).from(trackerDays).where(eq(trackerDays.id, dayId)).for("update");
+}
+
+/** Throws DayLimitError unless `add` more minutes fit in the day's logged time. */
+async function assertDayRoom(tx: Tx, dayId: string, date: string, add: number) {
+  if (add <= 0) return;
+  await lockDay(tx, dayId);
+  const [row] = await tx
+    .select({ total: sql<number>`coalesce(sum(${trackerTasks.actualMinutes}), 0)::int` })
+    .from(trackerTasks)
+    .where(eq(trackerTasks.dayId, dayId));
+  const now = await getUserNow();
+  const cap = dayLogCap(date, now.date, now.minute + CLOCK_GRACE_MINUTES);
+  const room = Math.max(0, cap - (row?.total ?? 0));
+  if (add > room) throw new DayLimitError(dayFullMessage(room, date === now.date));
 }
 
 async function todayKey() {
@@ -345,7 +370,9 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
 
-  return db.transaction(async (tx) => {
+  return guard(() => db.transaction(async (tx) => {
+    // Undo of a delete brings its time back: it must still fit in the day.
+    await assertDayRoom(tx, dayId, data.date, data.actualMinutes ?? 0);
     const existing = await tx
       .select({ id: trackerTasks.id })
       .from(trackerTasks)
@@ -381,7 +408,7 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
       await writeOrder(tx, dayId, ids);
     }
     return { success: true as const, task: { ...task, logs } };
-  });
+  }));
 }
 
 const taskPatchInput = z.object({
@@ -438,12 +465,14 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
     );
     if (Object.keys(patch).length > 0) {
       await db.transaction(async (tx) => {
+        if (data.patch.actualMinutes !== undefined) await lockDay(tx, task.dayId);
         const [row] = await tx
           .select({ actual: trackerTasks.actualMinutes, done: trackerTasks.done })
           .from(trackerTasks)
           .where(eq(trackerTasks.id, task.id));
         const before = row?.actual ?? 0;
         if (data.patch.actualMinutes !== undefined) {
+          await assertDayRoom(tx, task.dayId, task.date, (data.patch.actualMinutes ?? 0) - before);
           await writeActualChange(tx, task.id, before, data.patch.actualMinutes ?? 0);
         } else if (data.patch.done === false && row?.done) {
           // Unticking: take back only the time the done panel added.
@@ -481,12 +510,14 @@ export async function completeTrackerTask(input: z.input<typeof completeInput>):
   return guard(async () => {
     const task = await getOwnedTrackerTask(data.taskId, userId);
     await db.transaction(async (tx) => {
+      await lockDay(tx, task.dayId);
       const [row] = await tx
         .select({ actual: trackerTasks.actualMinutes })
         .from(trackerTasks)
         .where(eq(trackerTasks.id, task.id));
       const before = row?.actual ?? 0;
       const minutes = Math.min(data.minutes, MAX_TRACKER_TASK_MINUTES - before);
+      await assertDayRoom(tx, task.dayId, task.date, minutes);
       if (minutes > 0) {
         await tx.insert(trackerTaskLogs).values({ taskId: task.id, minutes, fromDone: true });
       }

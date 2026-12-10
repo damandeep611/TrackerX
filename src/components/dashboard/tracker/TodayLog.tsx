@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { History } from "lucide-react";
 import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import { useDialMode } from "@/hooks/useDialMode";
 import { formatClock, minuteOfDay } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
+import { ease } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { TrackerDay } from "@/types/tracker";
 
@@ -18,11 +20,14 @@ const SHOWN = 6;
 export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }) {
   const [mode] = useDialMode();
   const [all, setAll] = useState(false);
+  // Entries made after the card mounted get a short highlight as they slide in.
+  const [mountedAt] = useState(() => Date.now());
 
   const entries = day.tasks
     .flatMap((task) =>
       task.logs.map((log, i) => ({
-        key: `${task.id}:${i}:${log.loggedAt}`,
+        // Stable across the save (the server's timestamp differs from the optimistic one by a few ms).
+        key: `${task.id}:${i}`,
         at: Date.parse(log.loggedAt),
         minute: minuteOfDay(log.loggedAt, day.date),
         minutes: log.minutes,
@@ -53,8 +58,26 @@ export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }
           </p>
         ) : (
           <ol className="divide-y divide-border/70">
+            <AnimatePresence initial={false}>
             {shown.map((e) => (
-              <li key={e.key} className="grid grid-cols-[3.25rem_0.5rem_minmax(0,1fr)_auto] items-center gap-2.5 py-2">
+              <motion.li
+                key={e.key}
+                layout="position"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.28, ease: ease.out }}
+                className="relative grid grid-cols-[3.25rem_0.5rem_minmax(0,1fr)_auto] items-center gap-2.5 py-2"
+              >
+                {e.at > mountedAt && (
+                  <motion.span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-[-0.5rem] inset-y-0.5 rounded-md bg-brand-soft"
+                    initial={{ opacity: 1 }}
+                    animate={{ opacity: 0 }}
+                    transition={{ duration: 1.3, delay: 0.2, ease: "easeOut" }}
+                  />
+                )}
                 <span className="tabular text-xs text-subtle-foreground">{formatClock(e.minute, mode)}</span>
                 <span
                   aria-hidden
@@ -68,8 +91,9 @@ export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }
                   <span className="text-xs text-subtle-foreground"> · {e.fromDone ? "done" : "logged"}</span>
                 </span>
                 <span className="tabular text-xs font-medium text-foreground">+{formatDuration(e.minutes)}</span>
-              </li>
+              </motion.li>
             ))}
+            </AnimatePresence>
           </ol>
         )}
         {entries.length > SHOWN && (

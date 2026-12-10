@@ -23,19 +23,76 @@ export function doneSuggestion(task: Pick<TrackerTask, "estimateMinutes" | "actu
 /** How far the row's own content slides left while the panel is open. */
 export const DONE_PANEL_SHIFT = -56;
 
+/** How long a ticked task shows its check + strike before it moves to Done. */
+const SETTLE_MS = 380;
+
+/**
+ * Tick-and-settle: `settle(id, minutes)` marks the task as settling (check draws,
+ * title strikes through), then completes it. Instant with reduced motion.
+ */
+export function useSettle(onComplete: (minutes: number) => void) {
+  const reduce = useReducedMotion();
+  const [settlingId, setSettlingId] = useState<string | null>(null);
+  const settle = (id: string, minutes: number) => {
+    if (reduce) return onComplete(minutes);
+    setSettlingId(id);
+    setTimeout(() => {
+      // Cleared together with the completion, so a refused entry (day full) unsettles the row.
+      setSettlingId(null);
+      onComplete(minutes);
+    }, SETTLE_MS);
+  };
+  return { settlingId, settle };
+}
+
+/** A check mark that draws itself in. */
+export function DrawnCheck({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden fill="none">
+      <motion.path
+        d="M20 6 9 17l-5-5"
+        stroke="currentColor"
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={{ pathLength: 0 }}
+        animate={{ pathLength: 1 }}
+        transition={{ duration: 0.24, delay: 0.05, ease: ease.out }}
+      />
+    </svg>
+  );
+}
+
+/** A line that sweeps through a title, left to right. Put it in a `relative` parent. */
+export function StrikeLine() {
+  return (
+    <motion.span
+      aria-hidden
+      className="pointer-events-none absolute top-1/2 left-0 h-px w-full origin-left bg-muted-foreground"
+      initial={{ scaleX: 0 }}
+      animate={{ scaleX: 1 }}
+      transition={{ duration: 0.28, delay: 0.08, ease: ease.out }}
+    />
+  );
+}
+
 /**
  * Slides in from the right over a task when it's ticked: "40m left on the estimate"
  * with Log 40m (yellow) / Done at <logged> (green) / ✕. Other amounts go in the row's
- * actual cell. No estimate → a time field with the same two buttons.
+ * actual cell. No estimate → a time field with the same two buttons. When the day
+ * has less room than the estimate's rest (`dayRoom`), it offers what fits.
  * Esc or a click elsewhere cancels. Render inside AnimatePresence, in a `relative` parent.
  */
 export function DonePanel({
   task,
+  dayRoom = null,
   onComplete,
   onCancel,
   className,
 }: {
   task: TrackerTask;
+  /** Minutes the day can still take (`dayLogRoom`); null = unknown yet. */
+  dayRoom?: number | null;
   onComplete: (minutes: number) => void;
   onCancel: () => void;
   className?: string;
@@ -44,7 +101,9 @@ export function DonePanel({
   // No estimate → nothing to suggest, so the panel asks for a time instead.
   const editing = suggestion === null;
   const logged = task.actualMinutes ?? 0;
-  const room = MAX_TRACKER_TASK_MINUTES - logged;
+  const room = Math.min(MAX_TRACKER_TASK_MINUTES - logged, dayRoom ?? Infinity);
+  // The rest of the estimate, cut to what still fits in the day.
+  const offered = suggestion === null ? null : Math.min(suggestion, room);
 
   const [field, setField] = useState("");
   const [finishing, setFinishing] = useState(false);
@@ -53,7 +112,7 @@ export function DonePanel({
   const reduce = useReducedMotion();
 
   const typed = field.trim() ? parseTrackerDuration(field) : 0;
-  const minutes = editing ? typed : suggestion;
+  const minutes = editing ? typed : offered;
   const valid = minutes !== null && minutes > 0 && minutes <= room;
 
   // Esc or a click outside cancels. The task's own done toggle handles its own click.
@@ -186,11 +245,21 @@ export function DonePanel({
           </>
         ) : (
           <motion.span variants={item} className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-            <span className="tabular text-foreground">{formatDuration(suggestion)}</span> left on the estimate
+            <span className="tabular text-foreground">{formatDuration(suggestion)}</span>
+            {offered === suggestion ? (
+              " left on the estimate"
+            ) : offered! > 0 ? (
+              <>
+                {" left · only "}
+                <span className="tabular text-foreground">{formatDuration(offered!)}</span> fits in the day
+              </>
+            ) : (
+              " left · the day is fully logged"
+            )}
           </motion.span>
         )}
 
-        {logButton}
+        {(editing || offered! > 0) && logButton}
         {doneButton}
       </motion.div>
 

@@ -18,10 +18,32 @@ function isValidTimeZone(tz: string): boolean {
   }
 }
 
+async function userZone(): Promise<string> {
+  const tz = (await cookies()).get(TZ_COOKIE)?.value;
+  return tz && tz.length <= 64 && isValidTimeZone(tz) ? tz : "UTC";
+}
+
+/** The user's local date ("YYYY-MM-DD") and minute of the day (0–1439), right now. */
+export async function getUserNow(): Promise<{ date: string; minute: number }> {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: await userZone(),
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "0";
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    minute: (Number(get("hour")) % 24) * 60 + Number(get("minute")),
+  };
+}
+
 /** The user's current calendar date as a Date at UTC midnight (matches how logged_date is stored). */
 export async function getUserToday(): Promise<Date> {
-  const tz = (await cookies()).get(TZ_COOKIE)?.value;
-  const zone = tz && tz.length <= 64 && isValidTimeZone(tz) ? tz : "UTC";
+  const zone = await userZone();
   const key = new Intl.DateTimeFormat("en-CA", {
     timeZone: zone,
     year: "numeric",
