@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, Lock, Moon, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -18,7 +18,6 @@ import type { TrackerCarryIn, TrackerDay, TrackerDayActions, TrackerDaySummary }
 import { CarryInBanner } from "./CarryInBanner";
 import { DayClockCard } from "./DayClockCard";
 import { EndOfDayCard } from "./EndOfDayCard";
-import { NowCard } from "./NowCard";
 import { ReminderNote } from "./ReminderNote";
 import { TaskTable } from "./TaskTable";
 import { TodayLog } from "./TodayLog";
@@ -67,10 +66,6 @@ export function TrackerView({
   const isToday = day.date === today;
   const [editingPast, setEditingPast] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const nowRef = useRef<HTMLDivElement>(null);
-  const upNextRef = useRef<HTMLDivElement>(null);
-  const [dropOnNow, setDropOnNow] = useState(false);
-  const [dropOnUpNext, setDropOnUpNext] = useState(false);
   const nowMinute = useNowMinute();
   const [dialMode] = useDialMode();
   const readOnly = loading || (!isToday && editingPast !== day.date);
@@ -189,7 +184,7 @@ export function TrackerView({
                 const done = day.tasks.filter((t) => t.done);
                 const nextDayLabel = relativeDayLabel(shiftDate(day.date, 1), today);
 
-                const restPlanned = rest.reduce((s, t) => s + (t.estimateMinutes ?? 0), 0);
+                const openPlanned = open.reduce((s, t) => s + (t.estimateMinutes ?? 0), 0);
                 const doneActual = done.reduce((s, t) => s + (t.actualMinutes ?? 0), 0);
                 let hasDrift = false;
                 let drift = 0;
@@ -224,52 +219,20 @@ export function TrackerView({
                   />
                 );
 
-                const pointIn = (pt: { x: number; y: number } | null, el: HTMLElement | null) => {
-                  if (!pt || !el) return false;
-                  const r = el.getBoundingClientRect();
-                  return pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
-                };
-
                 return (
                   <>
-                    <NowCard
-                      ref={nowRef}
-                      task={current}
-                      hasOpenTasks={rest.length > 0}
-                      dayDate={day.date}
-                      readOnly={readOnly}
-                      dropActive={dropOnNow}
-                      logRoom={logRoom}
-                      onUpdate={(patch) => current && actions.updateTask(current.id, patch)}
-                      onComplete={(minutes) => current && actions.completeTask(current.id, minutes)}
-                      onRelease={() => actions.setCurrent(null)}
-                      onDragOut={(pt) => {
-                        const over = pointIn(pt, upNextRef.current);
-                        setDropOnUpNext((prev) => (prev === over ? prev : over));
-                      }}
-                      onDragOutEnd={(pt) => {
-                        setDropOnUpNext(false);
-                        if (pointIn(pt, upNextRef.current)) {
-                          actions.setCurrent(null);
-                        }
-                      }}
-                    />
-
                     <TaskTable
                       dayDate={day.date}
-                      cardRef={upNextRef}
-                      cardClassName={cn(dropOnUpNext && "ring-2 ring-brand/50")}
                       title="Up next"
                       tasks={rest}
+                      current={current}
+                      onReleaseCurrent={() => actions.setCurrent(null)}
                       readOnly={readOnly}
                       autoFocusAdd={autoFocusAdd}
-                      emptyText={current ? "Nothing else queued." : "No tasks were planned this day."}
+                      emptyText="No tasks were planned this day."
                       onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
-                      dropTarget={nowRef}
                       fitMarker={fitMarker}
                       logRoom={logRoom}
-                      onDropOnTarget={(taskId) => actions.setCurrent(taskId)}
-                      onDragOverTarget={setDropOnNow}
                       actions={{
                         ...actions,
                         reorderTasks: (newRestIds) => {
@@ -288,10 +251,10 @@ export function TrackerView({
                         },
                       }}
                       headerRight={
-                        rest.length > 0 ? (
+                        open.length > 0 ? (
                           <span className="tabular text-xs text-muted-foreground">
-                            {rest.length}
-                            {restPlanned > 0 ? ` · ${formatDuration(restPlanned)} planned` : ""}
+                            <RollingText value={String(open.length)} />
+                            {openPlanned > 0 ? ` · ${formatDuration(openPlanned)} planned` : ""}
                           </span>
                         ) : null
                       }

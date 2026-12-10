@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
-import { AnimatePresence, motion, Reorder, useDragControls } from "motion/react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, Reorder, useDragControls, useReducedMotion } from "motion/react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   GripVertical,
   ListChecks,
   MoreHorizontal,
+  Pause,
   Play,
   Plus,
   RotateCcw,
@@ -28,11 +29,12 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ProgressBar, RollingText } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
-import type { TrackerDayActions, TrackerTask } from "@/types/tracker";
+import { MAX_TRACKER_TASK_MINUTES, type TrackerDayActions, type TrackerTask } from "@/types/tracker";
 import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
 
@@ -79,11 +81,8 @@ export function TaskTable({
   emptyText = "No tasks were planned this day.",
   dayDate,
   onMakeCurrent,
-  cardRef,
-  cardClassName,
-  dropTarget,
-  onDropOnTarget,
-  onDragOverTarget,
+  current = null,
+  onReleaseCurrent,
   fitMarker,
   footer,
   logRoom = null,
@@ -103,11 +102,9 @@ export function TaskTable({
   /** The day shown; carried tasks count "added N days ago" from it. */
   dayDate?: string;
   onMakeCurrent?: (taskId: string) => void;
-  cardRef?: Ref<HTMLDivElement>;
-  cardClassName?: string;
-  dropTarget?: RefObject<HTMLElement | null>;
-  onDropOnTarget?: (taskId: string) => void;
-  onDragOverTarget?: (over: boolean) => void;
+  /** The task you're on: pinned above the list with a live dot and quick-add buttons. */
+  current?: TrackerTask | null;
+  onReleaseCurrent?: () => void;
   /** Up next on today: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
   fitMarker?: { count: number; label: string } | null;
   /** Shown under the list, also while collapsed (the Done card holds Wrap up). */
@@ -116,7 +113,6 @@ export function TaskTable({
   logRoom?: number | null;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const preDragOrderRef = useRef<string[] | null>(null);
   const done = tasks.filter((t) => t.done).length;
   const twoActions = !readOnly && !!onMakeCurrent;
   const grid = twoActions ? GRID_TWO_ACTIONS : GRID_ONE_ACTION;
@@ -175,30 +171,41 @@ export function TaskTable({
           onDelete={() => actions.deleteTask(task.id)}
           onMove={(by) => move(task.id, by)}
           onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
-          dropTarget={dropTarget}
-          onDragStartCapture={() => {
-            preDragOrderRef.current = tasks.map((t) => t.id);
-          }}
-          onDragOverTarget={onDragOverTarget}
-          onDropOnTarget={(taskId) => {
-            const pre = preDragOrderRef.current;
-            preDragOrderRef.current = null;
-            if (pre) {
-              const cur = tasks.map((t) => t.id);
-              if (pre.length === cur.length && pre.some((id, idx) => id !== cur[idx])) {
-                actions.reorderTasks(pre);
-              }
-            }
-            onDropOnTarget?.(taskId);
-          }}
         />,
         fitMarker && fitMarker.count > 0 && i === fitMarker.count - 1 ? fitLine : null,
       ])}
     </AnimatePresence>
   );
 
+  // The task you're on sits above the list; a new key per task so switching folds one out and the next in.
+  const pinned = (
+    <AnimatePresence initial={false}>
+      {current && (
+        <TaskRow
+          key={`current-${current.id}`}
+          task={current}
+          index={0}
+          count={1}
+          grid={grid}
+          twoActions={twoActions}
+          dayDate={dayDate}
+          readOnly={readOnly}
+          reorderable={false}
+          logRoom={logRoom}
+          isCurrent
+          onRelease={onReleaseCurrent}
+          onUpdate={(patch) => actions.updateTask(current.id, patch)}
+          onComplete={(minutes) => actions.completeTask(current.id, minutes)}
+          onDelete={() => actions.deleteTask(current.id)}
+          onMove={() => {}}
+        />
+      )}
+    </AnimatePresence>
+  );
+  const isEmpty = tasks.length === 0 && !current;
+
   return (
-    <Card ref={cardRef} className={cardClassName}>
+    <Card>
       <CardHeader>
         <CardTitle>
           <ListChecks />
@@ -229,7 +236,7 @@ export function TaskTable({
       {!collapsed && (
         <>
           <Well className="p-1.5 sm:p-2">
-            {tasks.length > 0 && (
+            {!isEmpty && (
               <div
                 aria-hidden
                 className={cn(
@@ -245,6 +252,7 @@ export function TaskTable({
               </div>
             )}
 
+            {pinned}
             {reorderable ? (
               <Reorder.Group
                 as="div"
@@ -260,9 +268,9 @@ export function TaskTable({
             )}
 
             {!readOnly && showAdd && (
-              <AddTaskRow grid={grid} onAdd={actions.addTask} first={tasks.length === 0} autoFocus={autoFocusAdd} />
+              <AddTaskRow grid={grid} onAdd={actions.addTask} first={isEmpty} autoFocus={autoFocusAdd} />
             )}
-            {(readOnly || !showAdd) && tasks.length === 0 && (
+            {(readOnly || !showAdd) && isEmpty && (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
             )}
           </Well>
@@ -297,10 +305,8 @@ function TaskRow({
   onDelete,
   onMove,
   onMakeCurrent,
-  dropTarget,
-  onDragStartCapture,
-  onDragOverTarget,
-  onDropOnTarget,
+  isCurrent = false,
+  onRelease,
 }: {
   task: TrackerTask;
   index: number;
@@ -318,10 +324,9 @@ function TaskRow({
   onDelete: () => void;
   onMove: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
-  dropTarget?: RefObject<HTMLElement | null>;
-  onDragStartCapture?: () => void;
-  onDragOverTarget?: (over: boolean) => void;
-  onDropOnTarget?: (taskId: string) => void;
+  /** The pinned "now" row: live dot, brand edge, quick-add strip, ⏸ instead of ▶. */
+  isCurrent?: boolean;
+  onRelease?: () => void;
 }) {
   const controls = useDragControls();
   const [dragging, setDragging] = useState(false);
@@ -337,26 +342,8 @@ function TaskRow({
     else if (doneSuggestion(task) === 0) settle(task.id, 0);
     else setPanelOpen((o) => !o);
   };
-  const wasOverRef = useRef(false);
   const over =
     task.estimateMinutes && task.actualMinutes ? task.actualMinutes - task.estimateMinutes : 0;
-
-  const isInsideDropTarget = (event: MouseEvent | TouchEvent | PointerEvent) => {
-    const el = dropTarget?.current;
-    if (!el) return false;
-    let x: number | null = null;
-    let y: number | null = null;
-    if ("clientX" in event && typeof event.clientX === "number") {
-      x = event.clientX;
-      y = event.clientY;
-    } else if ("changedTouches" in event && event.changedTouches.length > 0) {
-      x = event.changedTouches[0].clientX;
-      y = event.changedTouches[0].clientY;
-    }
-    if (x === null || y === null) return false;
-    const rect = el.getBoundingClientRect();
-    return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (readOnly || !reorderable || !e.altKey) return;
@@ -369,13 +356,23 @@ function TaskRow({
     }
   };
 
-  const fitEdge = inFit && (
+  const fitEdge = isCurrent ? (
+    // The current row's brand edge grows in from the middle.
+    <motion.span
+      aria-hidden
+      className="pointer-events-none absolute inset-y-1 left-0 w-0.5 rounded-full bg-brand"
+      initial={{ scaleY: 0 }}
+      animate={{ scaleY: 1 }}
+      transition={{ duration: 0.35, delay: 0.1, ease: ease.out }}
+    />
+  ) : inFit && (
     <span aria-hidden className="pointer-events-none absolute inset-y-0.5 left-0 w-0.5 rounded-full bg-brand/35" />
   );
 
   const rowClassName = cn(
     "group relative rounded-lg px-2 py-1 transition-[background-color,box-shadow] duration-150",
     "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
+    isCurrent && "mb-1 bg-brand-soft hover:bg-brand-soft focus-within:bg-brand-soft dark:hover:bg-brand-soft dark:focus-within:bg-brand-soft",
     dragging && "z-10 bg-card shadow-raised ring-1 ring-border-strong dark:bg-surface-3"
   );
 
@@ -411,6 +408,10 @@ function TaskRow({
             <GripVertical className="absolute size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
           )}
         </button>
+      ) : isCurrent ? (
+        <span title="In progress" className="hidden h-7 w-6 shrink-0 items-center justify-center sm:flex">
+          <LiveDot />
+        </span>
       ) : (
         <span
           aria-hidden
@@ -438,6 +439,11 @@ function TaskRow({
           transition={{ duration: duration.slow, ease: ease.out }}
         >
           <div className="flex min-h-7 min-w-0 items-center gap-2">
+            {isCurrent && (
+              <span className="flex sm:hidden">
+                <LiveDot />
+              </span>
+            )}
             <span className="relative min-w-0">
             <InlineText
               value={task.title}
@@ -507,7 +513,7 @@ function TaskRow({
               />
             </span>
           </div>
-          {over !== 0 && (
+          {over !== 0 && !isCurrent && (
             <span className="tabular px-1.5 text-[11px] text-subtle-foreground" title="Compared with the estimate">
               {over > 0 ? "+" : "−"}
               {formatDuration(Math.abs(over))}
@@ -517,17 +523,32 @@ function TaskRow({
 
         {!readOnly && (
           <div className="absolute top-1 right-1.5 flex items-center justify-end gap-0.5 sm:static">
-            {onMakeCurrent && (
+            {isCurrent && onRelease ? (
               <Button
                 type="button"
                 size="icon-xs"
                 variant="ghost"
-                aria-label={`Start ${task.title}`}
-                onClick={onMakeCurrent}
-                className={REVEAL_ON_HOVER}
+                aria-label={`Stop working on ${task.title}`}
+                title="Back to Up next"
+                onClick={onRelease}
+                className="text-brand hover:text-brand"
               >
-                <Play className="size-3.5" aria-hidden />
+                <Pause className="size-3.5" fill="currentColor" aria-hidden />
               </Button>
+            ) : (
+              onMakeCurrent && (
+                <Button
+                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
+                  aria-label={`Start ${task.title}`}
+                  title="Start: pin it on top"
+                  onClick={onMakeCurrent}
+                  className={cn(REVEAL_ON_HOVER, "hover:text-brand")}
+                >
+                  <Play className="size-3.5" aria-hidden />
+                </Button>
+              )
             )}
             <RowMenu
               task={task}
@@ -537,6 +558,7 @@ function TaskRow({
               onToggle={toggleDone}
               onMove={onMove}
               onMakeCurrent={onMakeCurrent}
+              onRelease={isCurrent ? onRelease : undefined}
               onDelete={onDelete}
             />
           </div>
@@ -563,6 +585,9 @@ function TaskRow({
           transition={{ duration: 0.32, ease: ease.out }}
         >
           {rowContent}
+          {isCurrent && !task.done && (
+            <NowStrip task={task} readOnly={readOnly} logRoom={logRoom} onUpdate={onUpdate} />
+          )}
         </motion.div>
       </div>
       <AnimatePresence>
@@ -571,7 +596,7 @@ function TaskRow({
             key="done-panel"
             task={task}
             dayRoom={logRoom}
-            className="inset-y-0.5"
+            className={isCurrent ? "top-0.5 h-8" : "inset-y-0.5"}
             onCancel={() => setPanelOpen(false)}
             onComplete={(m) => {
               setPanelOpen(false);
@@ -604,28 +629,8 @@ function TaskRow({
       value={task}
       dragListener={false}
       dragControls={controls}
-      onDragStart={() => {
-        setDragging(true);
-        wasOverRef.current = false;
-        onDragStartCapture?.();
-      }}
-      onDrag={(event) => {
-        if (!dropTarget) return;
-        const inside = isInsideDropTarget(event);
-        if (inside !== wasOverRef.current) {
-          wasOverRef.current = inside;
-          onDragOverTarget?.(inside);
-        }
-      }}
-      onDragEnd={(event) => {
-        setDragging(false);
-        const inside = dropTarget ? isInsideDropTarget(event) : false;
-        wasOverRef.current = false;
-        onDragOverTarget?.(false);
-        if (inside) {
-          onDropOnTarget?.(task.id);
-        }
-      }}
+      onDragStart={() => setDragging(true)}
+      onDragEnd={() => setDragging(false)}
       onKeyDown={onKeyDown}
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
@@ -635,6 +640,119 @@ function TaskRow({
       {fitEdge}
       {rowBody}
     </Reorder.Item>
+  );
+}
+
+/** "In progress": a brand dot with a slow ring that breathes out (still with reduced motion). */
+function LiveDot() {
+  const reduce = useReducedMotion();
+  return (
+    <span className="relative flex size-2" aria-hidden>
+      {!reduce && (
+        <motion.span
+          className="absolute inset-0 rounded-full bg-brand"
+          initial={{ scale: 1, opacity: 0.45 }}
+          animate={{ scale: 2.6, opacity: 0 }}
+          transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
+        />
+      )}
+      <span className="relative size-2 rounded-full bg-brand" />
+    </span>
+  );
+}
+
+const QUICK_ADD = [
+  { label: "+15m", minutes: 15 },
+  { label: "+30m", minutes: 30 },
+  { label: "+1h", minutes: 60 },
+];
+
+/**
+ * Under the current row: logged of estimate, a progress bar and quick-add
+ * buttons. It unfolds when a task becomes current; time added floats up from
+ * the button, the number rolls and the bar glows.
+ */
+function NowStrip({
+  task,
+  readOnly,
+  logRoom,
+  onUpdate,
+}: {
+  task: TrackerTask;
+  readOnly?: boolean;
+  logRoom: number | null;
+  onUpdate: (patch: Partial<TrackerTask>) => void;
+}) {
+  // Key restarts the float on each press.
+  const [float, setFloat] = useState<{ key: number; index: number } | null>(null);
+  const actual = task.actualMinutes ?? 0;
+  const estimate = task.estimateMinutes ?? 0;
+  const left = Math.max(0, estimate - actual);
+
+  return (
+    <motion.div
+      className="overflow-hidden"
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      transition={{ duration: 0.3, delay: 0.12, ease: ease.out }}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 pb-1 pl-[1.625rem] sm:pr-1 sm:pl-16">
+        <div className="tabular flex min-w-48 flex-1 items-center gap-3 text-xs text-muted-foreground">
+          <span className="shrink-0">
+            <RollingText value={actual > 0 ? formatDuration(actual) : "0m"} className="font-medium text-foreground" />
+            {estimate > 0 ? ` of ${formatDuration(estimate)}` : " logged"}
+          </span>
+          <ProgressBar
+            value={actual}
+            max={estimate > 0 ? estimate : Math.max(actual, 1)}
+            label={`Progress on ${task.title}`}
+            glowOnChange
+            className="flex-1"
+          />
+          {estimate > 0 && <span className="shrink-0">{formatDuration(left) || "0m"} left</span>}
+        </div>
+        {!readOnly && (
+          <div className="flex shrink-0 items-center gap-1">
+            {QUICK_ADD.map((item, index) => {
+              const full = logRoom !== null && item.minutes > logRoom;
+              return (
+                <span key={item.minutes} className="relative">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="secondary"
+                    disabled={full}
+                    title={full ? "Doesn't fit in the day's logged time" : `Log ${item.label.slice(1)} on this task`}
+                    className="tabular h-6 rounded-full px-2.5 enabled:active:scale-95"
+                    onClick={() => {
+                      onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, actual + item.minutes) });
+                      setFloat({ key: Date.now(), index });
+                    }}
+                  >
+                    {item.label}
+                  </Button>
+                  <AnimatePresence>
+                    {float?.index === index && (
+                      <motion.span
+                        key={float.key}
+                        aria-hidden
+                        className="tabular pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 text-[11px] font-semibold text-brand"
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: [0, 1, 0], y: -16 }}
+                        transition={{ duration: 0.75, ease: "easeOut" }}
+                        onAnimationComplete={() => setFloat((f) => (f?.key === float.key ? null : f))}
+                      >
+                        {item.label}
+                      </motion.span>
+                    )}
+                  </AnimatePresence>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </motion.div>
   );
 }
 
@@ -703,6 +821,7 @@ function RowMenu({
   onToggle,
   onMove,
   onMakeCurrent,
+  onRelease,
   onDelete,
 }: {
   task: TrackerTask;
@@ -712,6 +831,7 @@ function RowMenu({
   onToggle: () => void;
   onMove: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
+  onRelease?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -734,7 +854,13 @@ function RowMenu({
         {onMakeCurrent && (
           <DropdownMenuItem onSelect={onMakeCurrent}>
             <ArrowUpToLine />
-            Make current
+            Start (pin on top)
+          </DropdownMenuItem>
+        )}
+        {onRelease && (
+          <DropdownMenuItem onSelect={onRelease}>
+            <Pause />
+            Back to Up next
           </DropdownMenuItem>
         )}
         {reorderable && (
