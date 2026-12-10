@@ -32,7 +32,7 @@ import {
 import { ProgressBar, RollingText } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
-import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
+import { daysAgoLabel, formatShortDate, splitTitleTime } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import { MAX_TRACKER_TASK_MINUTES, type TrackerDayActions, type TrackerTask } from "@/types/tracker";
 import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
@@ -887,7 +887,11 @@ function RowMenu({
   );
 }
 
-/** Last row: type a task, Tab to the estimate, Enter adds it and you keep typing. */
+/**
+ * Last row: type a task, Tab to the estimate, Enter adds it and you keep typing.
+ * A time at the end of the title ("Fix auth bug 1h30") becomes the estimate when
+ * the estimate is empty; the estimate field previews it in brand as you type.
+ */
 export const ADD_TASK_INPUT_ID = "tracker-add-task";
 
 function AddTaskRow({
@@ -909,10 +913,18 @@ function AddTaskRow({
   // Remount the estimate field after each add so its text clears.
   const [round, setRound] = useState(0);
 
+  // An estimate typed in its own field wins; the title then stays as typed.
+  const fromTitle = estimate === null ? splitTitleTime(title) : null;
+
   const submit = () => {
     const t = title.trim();
     if (!t) return;
-    onAdd({ title: t, estimateMinutes: estimateRef.current });
+    const split = estimateRef.current === null ? splitTitleTime(t) : null;
+    onAdd(
+      split
+        ? { title: split.title, estimateMinutes: split.minutes }
+        : { title: t, estimateMinutes: estimateRef.current }
+    );
     setTitle("");
     setEstimate(null);
     estimateRef.current = null;
@@ -945,22 +957,44 @@ function AddTaskRow({
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setTitle("")}
         maxLength={200}
-        placeholder={first ? "What's the first thing today?" : "Add a task…"}
+        placeholder={first ? "What's the first thing today? e.g. Plan the week 30m" : "Add a task… e.g. Fix auth bug 1h30"}
         aria-label="New task"
         className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground sm:col-span-2"
       />
-      <DurationField
-        key={round}
-        value={estimate}
-        onCommit={(m) => {
-          estimateRef.current = m;
-          setEstimate(m);
-        }}
-        onEnter={submit}
-        placeholder="est"
-        aria-label="Estimate for the new task"
-        className="w-16 text-muted-foreground sm:w-[4.25rem] sm:mr-[5.1rem] sm:justify-self-end"
-      />
+      <span className="relative flex shrink-0 sm:mr-[5.1rem] sm:justify-self-end">
+        {/* A short wash each time the title's time is picked up or changes. */}
+        <AnimatePresence>
+          {fromTitle && (
+            <motion.span
+              key={fromTitle.minutes}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 rounded-md bg-brand-soft"
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.9, ease: "easeOut" }}
+            />
+          )}
+        </AnimatePresence>
+        <DurationField
+          key={round}
+          value={estimate}
+          onCommit={(m) => {
+            estimateRef.current = m;
+            setEstimate(m);
+          }}
+          onEnter={submit}
+          placeholder={fromTitle ? formatDuration(fromTitle.minutes) : "est"}
+          aria-label="Estimate for the new task"
+          className={cn(
+            "relative w-16 text-muted-foreground sm:w-[4.25rem]",
+            fromTitle && "placeholder:font-medium placeholder:text-brand"
+          )}
+        />
+        <span className="sr-only" aria-live="polite">
+          {fromTitle ? `Estimate ${formatDuration(fromTitle.minutes)}, from the title` : ""}
+        </span>
+      </span>
       <Button
         type="submit"
         size="icon-xs"

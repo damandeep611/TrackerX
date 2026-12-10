@@ -22,6 +22,30 @@ export function parseTrackerDuration(input: string, max = MAX_TRACKER_TASK_MINUT
   return minutes;
 }
 
+/**
+ * A time at the end of a new task's title: "Fix auth bug 1h30" → title "Fix
+ * auth bug", 90 minutes. It needs a unit (1h30, 1h 30m, 1.5h, 45m, 45 min,
+ * 2 hours) and a space before it, so "Read chapter 5" or "Standup at 10:30"
+ * stay as typed. Also takes "~1h" and "(1h)". Null when the title doesn't end
+ * in a time, the time is over `max`, or nothing would be left of the title.
+ */
+const TITLE_TIME =
+  /\s[~(]?(\d+(?:\.\d+)?\s*(?:h|hrs?|hours?)(?:\s*\d{1,2}\s*(?:m|mins?|minutes?)?)?|\d+\s*(?:m|mins?|minutes?))\)?$/i;
+
+export function splitTitleTime(
+  input: string,
+  max = MAX_TRACKER_TASK_MINUTES
+): { title: string; minutes: number } | null {
+  const text = input.trimEnd();
+  const m = text.match(TITLE_TIME);
+  if (!m || m.index === undefined) return null;
+  const minutes = parseTrackerDuration(m[1], max);
+  if (minutes === null) return null;
+  // Drop a separator left before the time ("Gym - 1h", "Gym, 1h").
+  const title = text.slice(0, m.index).replace(/\s*[-–—,·:]$/, "").trim();
+  return title ? { title, minutes } : null;
+}
+
 const DAY_MINUTES = 24 * 60;
 
 /**

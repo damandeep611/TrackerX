@@ -11,7 +11,7 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 ## 1. Tracker
 - [ ] ★ **Link a tracker task to a skill/sandbox** **[migration]**: its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.
 - [ ] ★ **Working past midnight**: a "my day ends at 4am" offset in `getUserToday()` and the client's today.
-- [ ] ★ **Time in the title**: `Fix auth bug 1h30` fills title + estimate (`parseTrackerDuration`, `AddTaskRow`).
+- [x] ★ **Time in the title**: `Fix auth bug 1h30` fills title + estimate (`parseTrackerDuration`, `AddTaskRow`).
 - [ ] ★ **Keyboard flow**: `N` focuses the add row; Tab between cells; Enter → next row; Space ticks done.
 - [ ] Repeating tasks ("every weekday") **[migration]**.
 - [ ] "Today" card on `/dashboard`: progress, tasks done, next task (a full-width "Today snapshot" strip was mocked as Overview B on the Dec 2026 canvas; not chosen yet).
