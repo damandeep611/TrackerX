@@ -1,6 +1,6 @@
 # features-todo.md — open work
 
-Pick one item at a time. ★ = suggested first. **[migration]** = schema change (owner runs `pnpm generate` + `pnpm migrate`).
+Pick one item at a time. ★ = suggested first. **[migration]** = schema change (owner runs `bun run generate` + `bun run migrate`).
 
 ## Product decisions (keep)
 - No timer: time is logged after the fact (quick chips, custom duration, "ended now").
@@ -14,7 +14,8 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [ ] ★ **Time in the title**: `Fix auth bug 1h30` fills title + estimate (`parseTrackerDuration`, `AddTaskRow`).
 - [ ] ★ **Keyboard flow**: `N` focuses the add row; Tab between cells; Enter → next row; Space ticks done.
 - [ ] Repeating tasks ("every weekday") **[migration]**.
-- [ ] "Today" card on `/dashboard`: progress, tasks done, next task.
+- [ ] "Today" card on `/dashboard`: progress, tasks done, next task (a full-width "Today snapshot" strip was mocked as Overview B on the Dec 2026 canvas; not chosen yet).
+- [ ] Check the Dec 2026 Today + Overview refresh in light mode (only dark was screenshotted).
 - [ ] Estimate multiplier ("you take ~1.4× your estimates").
 - [ ] Overloaded-tomorrow note vs usual available hours.
 - [ ] Prompt for tasks carried over 3+ days.
@@ -30,7 +31,7 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [ ] Ownership: user B can't touch user A's data via any action (`lib/ownership.ts`, `deleteSandboxLog`, `setMilestoneLabel`, tracker owners).
 - [ ] Validation: 1–180 min caps, `zLocalDate`, `zHttpUrl`, `safeNext`.
 - [ ] Pure helpers: `insights`, `milestones`, `duration`, `tracker` (`parseTrackerDuration`, `summarizeDay`, `estimateDrift`).
-- [ ] `pnpm test` in GitHub Actions.
+- [ ] `bun run test` in GitHub Actions.
 
 ## 4. Smoke test on the live site
 - [ ] Skill page: add task, status (click + S/X), log +15m / "1h 30m" / "4h" warning, Undo, delete, tags, Insights.

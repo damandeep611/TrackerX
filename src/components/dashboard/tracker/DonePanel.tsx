@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Check, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
@@ -24,8 +24,9 @@ export function doneSuggestion(task: Pick<TrackerTask, "estimateMinutes" | "actu
 export const DONE_PANEL_SHIFT = -56;
 
 /**
- * Slides in from the right over a task when it's ticked: "Log 40m and mark done?"
- * with Log / Change / ✕. No estimate → opens on the time field with "Just mark done".
+ * Slides in from the right over a task when it's ticked: "40m left on the estimate"
+ * with Log 40m (yellow) / Done at <logged> (green) / ✕. Other amounts go in the row's
+ * actual cell. No estimate → a time field with the same two buttons.
  * Esc or a click elsewhere cancels. Render inside AnimatePresence, in a `relative` parent.
  */
 export function DonePanel({
@@ -40,11 +41,12 @@ export function DonePanel({
   className?: string;
 }) {
   const suggestion = doneSuggestion(task);
-  const noEstimate = suggestion === null;
-  const room = MAX_TRACKER_TASK_MINUTES - (task.actualMinutes ?? 0);
+  // No estimate → nothing to suggest, so the panel asks for a time instead.
+  const editing = suggestion === null;
+  const logged = task.actualMinutes ?? 0;
+  const room = MAX_TRACKER_TASK_MINUTES - logged;
 
-  const [editing, setEditing] = useState(noEstimate);
-  const [field, setField] = useState(noEstimate ? "" : formatDuration(suggestion));
+  const [field, setField] = useState("");
   const [finishing, setFinishing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,12 +90,41 @@ export function DonePanel({
     show: { opacity: 1, x: 0, transition: { duration: 0.26, ease: ease.out } },
   };
 
+  // Two answers: log the rest (yellow), or mark done with what's already logged (green).
+  const logButton = (
+    <motion.div variants={item} className="shrink-0">
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        disabled={!valid}
+        onClick={() => valid && finish(minutes!)}
+        className="border-warning/50 bg-warning-soft text-foreground hover:bg-warning/25 dark:border-warning/40 dark:bg-warning-soft dark:hover:bg-warning/25"
+      >
+        <Plus className="text-warning" strokeWidth={2.5} />
+        <span className="tabular">Log {valid ? formatDuration(minutes!) : ""}</span>
+      </Button>
+    </motion.div>
+  );
+  const doneButton = (
+    <motion.div variants={item} className="shrink-0">
+      <Button
+        type="button"
+        size="xs"
+        onClick={() => finish(0)}
+        className="bg-success font-semibold text-primary-foreground hover:bg-success/90"
+      >
+        <Check strokeWidth={3} />
+        <span className="tabular">{logged > 0 ? `Done at ${formatDuration(logged)}` : "Done"}</span>
+      </Button>
+    </motion.div>
+  );
+
   return (
     <motion.div
       ref={ref}
       role="dialog"
       aria-label={`Finish “${task.title}”`}
-      layout
       initial={{ clipPath: "inset(0 0 0 100% round 9px)", opacity: 0.4 }}
       animate={{ clipPath: "inset(0 0 0 0% round 9px)", opacity: 1 }}
       exit={{
@@ -101,12 +132,12 @@ export function DonePanel({
         opacity: 0,
         transition: { duration: 0.17, ease: [0.4, 0, 1, 1] },
       }}
-      transition={{ duration: 0.32, ease: ease.out, layout: { duration: 0.26, ease: ease.out } }}
+      transition={{ duration: 0.32, ease: ease.out }}
       className={cn(
         "absolute z-20 flex items-center gap-1.5 rounded-[9px] border py-1 pr-1 pl-3 shadow-[-16px_0_22px_-12px_rgb(0_0_0/0.55)] transition-colors duration-150",
-        // Phones: across the whole row. Wider screens: the right part, wider while editing.
+        // Phones: across the whole row. Wider screens: the right part, wider with the time field.
         "inset-x-0.5 sm:left-auto",
-        editing ? "sm:w-[80%]" : "sm:w-[62%]",
+        editing ? "sm:w-[80%]" : "sm:w-[68%]",
         finishing ? "border-success bg-success-soft" : "border-border-strong bg-surface-3",
         className
       )}
@@ -152,39 +183,15 @@ export function DonePanel({
               </motion.button>
             ))}
             <span className="flex-1" />
-            {noEstimate && (
-              <motion.div variants={item} className="shrink-0">
-                <Button type="button" size="xs" variant="outline" onClick={() => finish(0)}>
-                  Just mark done
-                </Button>
-              </motion.div>
-            )}
           </>
         ) : (
           <motion.span variants={item} className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
-            Log <span className="tabular text-foreground">{formatDuration(suggestion ?? 0)}</span> and mark done?
+            <span className="tabular text-foreground">{formatDuration(suggestion)}</span> left on the estimate
           </motion.span>
         )}
 
-        <motion.div variants={item} className="shrink-0">
-          <Button
-            type="button"
-            size="xs"
-            disabled={!valid}
-            onClick={() => valid && finish(minutes!)}
-            className="bg-success font-semibold text-primary-foreground hover:bg-success/90"
-          >
-            <Check strokeWidth={3} />
-            <span className="tabular">Log {valid ? formatDuration(minutes!) : ""}</span>
-          </Button>
-        </motion.div>
-        {!editing && (
-          <motion.div variants={item} className="shrink-0">
-            <Button type="button" size="xs" variant="outline" onClick={() => setEditing(true)}>
-              Change
-            </Button>
-          </motion.div>
-        )}
+        {logButton}
+        {doneButton}
       </motion.div>
 
       <Button type="button" size="icon-xs" variant="ghost" aria-label="Cancel" onClick={onCancel}>
