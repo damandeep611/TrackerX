@@ -2,12 +2,13 @@
 
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CornerDownLeft, Plus, Sunrise, X } from "lucide-react";
+import { CornerDownLeft, CornerDownRight, Plus, Sunrise, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import { formatDuration } from "@/lib/duration";
+import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { listItem } from "@/lib/motion";
-import type { TomorrowItem, TrackerDayActions } from "@/types/tracker";
+import { MAX_TRACKER_TITLE_LENGTH, type TomorrowItem, type TrackerDayActions } from "@/types/tracker";
 import { DurationField, InlineText } from "./fields";
 
 type TomorrowActions = Pick<TrackerDayActions, "addTomorrow" | "updateTomorrow" | "removeTomorrow">;
@@ -15,10 +16,13 @@ type TomorrowActions = Pick<TrackerDayActions, "addTomorrow" | "updateTomorrow" 
 /** Tomorrow's list: editable lines with an estimate, plus an add row. Used in the rail and in End of day. */
 export function TomorrowList({
   items,
+  dayDate,
   readOnly,
   actions,
 }: {
   items: TomorrowItem[];
+  /** The day this list belongs to: moved items show how long ago they were first planned. */
+  dayDate: string;
   readOnly?: boolean;
   actions: TomorrowActions;
 }) {
@@ -34,20 +38,31 @@ export function TomorrowList({
               initial="hidden"
               animate="show"
               exit="exit"
-              className="group flex items-center gap-2"
+              className="group flex items-start gap-2"
             >
-              <span className="tabular w-4 shrink-0 text-right text-xs text-subtle-foreground">{i + 1}</span>
+              <span className="tabular w-4 shrink-0 text-right text-xs leading-6 text-subtle-foreground">{i + 1}</span>
               <div className="min-w-0 flex-1">
                 <InlineText
                   value={item.title}
                   onCommit={(title) => actions.updateTomorrow(item.id, { title })}
+                  wrap
                   required
                   readOnly={readOnly}
-                  maxLength={200}
+                  maxLength={MAX_TRACKER_TITLE_LENGTH}
                   aria-label={`Tomorrow task ${i + 1}`}
                   className="text-[13px] text-foreground"
                 />
               </div>
+              {item.carriedFrom && (
+                <span
+                  title={`Moved here when the day was closed · first planned ${formatShortDate(item.carriedFrom)}`}
+                  className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground"
+                >
+                  <CornerDownRight className="size-3" aria-hidden />
+                  <span className="sr-only">Moved from a closed day</span>
+                  {item.carriedFrom < dayDate && daysAgoLabel(item.carriedFrom, dayDate, true)}
+                </span>
+              )}
               <DurationField
                 value={item.estimateMinutes}
                 onCommit={(m) => actions.updateTomorrow(item.id, { estimateMinutes: m })}
@@ -80,12 +95,14 @@ export function TomorrowList({
 /** Rail card: the next day's list, so it can be filled in during the day, not only at wrap-up. */
 export function TomorrowCard({
   label,
+  dayDate,
   items,
   readOnly,
   actions,
 }: {
   /** "Tomorrow", or the next day's name when looking at a past day. */
   label: string;
+  dayDate: string;
   items: TomorrowItem[];
   readOnly?: boolean;
   actions: TomorrowActions;
@@ -108,7 +125,7 @@ export function TomorrowCard({
         )}
       </CardHeader>
       <Well className="space-y-1 px-3 py-2.5">
-        <TomorrowList items={items} readOnly={readOnly} actions={actions} />
+        <TomorrowList items={items} dayDate={dayDate} readOnly={readOnly} actions={actions} />
       </Well>
     </Card>
   );
@@ -138,7 +155,7 @@ function AddTomorrowRow({ onAdd, empty }: { onAdd: TrackerDayActions["addTomorro
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setTitle("")}
-        maxLength={200}
+        maxLength={MAX_TRACKER_TITLE_LENGTH}
         placeholder={empty ? "What's first tomorrow?" : "Add another…"}
         aria-label="Add a task for tomorrow"
         className="h-7 min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-subtle-foreground"

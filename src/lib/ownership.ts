@@ -6,6 +6,7 @@ import {
   sandboxes,
   skillCard,
   skillTask,
+  trackerBacklog,
   trackerDays,
   trackerTasks,
   trackerTomorrow,
@@ -74,6 +75,17 @@ export async function getOwnedTomorrowItem(itemId: string, userId: string) {
     .from(trackerTomorrow)
     .innerJoin(trackerDays, eq(trackerDays.id, trackerTomorrow.dayId))
     .where(and(eq(trackerTomorrow.id, itemId), eq(trackerDays.userId, userId)))
+    .limit(1);
+  if (!row) throw new NotFoundError("Item");
+  return row;
+}
+
+/** A backlog item, or throws unless it belongs to `userId`. */
+export async function getOwnedBacklogItem(itemId: string, userId: string) {
+  const [row] = await db
+    .select({ id: trackerBacklog.id })
+    .from(trackerBacklog)
+    .where(and(eq(trackerBacklog.id, itemId), eq(trackerBacklog.userId, userId)))
     .limit(1);
   if (!row) throw new NotFoundError("Item");
   return row;

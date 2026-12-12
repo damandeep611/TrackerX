@@ -28,5 +28,6 @@ export const queryKeys = {
     all: ["tracker"] as const,
     day: (date: string) => [...queryKeys.tracker.all, "day", date] as const,
     history: () => [...queryKeys.tracker.all, "history"] as const,
+    backlog: () => [...queryKeys.tracker.all, "backlog"] as const,
   },
 };

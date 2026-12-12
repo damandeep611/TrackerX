@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { RollingText } from "@/components/ui/metric";
 import { ease } from "@/lib/motion";
 import { DIAL_SPAN, formatClock, minuteToAngle, type ClockSegment, type DialMode } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
@@ -16,14 +15,13 @@ type DayClockProps = {
   nowMinute: number | null;
   isPast: boolean;
   mode: DialMode;
-  centerValue: string;
-  centerLabel: string;
   ariaLabel: string;
 };
 
 /*
- * The ring is drawn in SVG; every piece of text (window start/end, the now
- * pill, the few hour numbers, the centre) is HTML placed over it by
+ * A clock face: hour numbers inside the ring and a real hand from the centre,
+ * so "where is now" reads like a watch. The ring is SVG; every piece of text
+ * (hour numbers, window start/end, the now pill) is HTML placed over it by
  * percentage, so it stays crisp and never scales below 11px.
  */
 const VW = 380;
@@ -33,8 +31,8 @@ const CY = 150;
 const R = 94;
 const STROKE = 14;
 
-/** Hour numbers closer than this (degrees) to a time stamp are hidden. */
-const LABEL_CLEARANCE = 32;
+/** The hour number this close (degrees) to the hand is drawn brighter. */
+const NEAR_HAND = 16;
 
 function polar(angleDeg: number, radius: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -105,19 +103,10 @@ function angleGap(a: number, b: number): number {
   return Math.abs(((((a - b) % 360) + 540) % 360) - 180);
 }
 
-const QUARTERS: Record<DialMode, { angle: number; text: string }[]> = {
-  "24h": [
-    { angle: 0, text: "00" },
-    { angle: 90, text: "06" },
-    { angle: 180, text: "12" },
-    { angle: 270, text: "18" },
-  ],
-  "12h": [
-    { angle: 0, text: "12" },
-    { angle: 90, text: "3" },
-    { angle: 180, text: "6" },
-    { angle: 270, text: "9" },
-  ],
+/** Twelve numbers on the face: 1–12, or every other hour on the 24h dial (00, 02 … 22). */
+const FACE: Record<DialMode, { angle: number; text: string }[]> = {
+  "12h": Array.from({ length: 12 }, (_, i) => ({ angle: (i + 1) * 30, text: String(i + 1) })),
+  "24h": Array.from({ length: 12 }, (_, i) => ({ angle: i * 30, text: String(i * 2).padStart(2, "0") })),
 };
 
 /** Colour by state: green done, blue in progress, grey planned, amber past the window. */
@@ -155,8 +144,6 @@ export function DayClock({
   nowMinute,
   isPast,
   mode,
-  centerValue,
-  centerLabel,
   ariaLabel,
 }: DayClockProps) {
   const showWindow = hasWindow && available !== null && available > 0;
@@ -175,15 +162,6 @@ export function DayClock({
   // A full 12h window on the 12h dial starts and ends at the same spot: one stamp says both.
   const sameSpot = showWindow && angleGap(startAngle, endAngle) < 24;
 
-  const stampAngles = [
-    ...(showWindow ? [startAngle, endAngle] : []),
-    ...(nowAngle !== null ? [nowAngle] : []),
-  ];
-  const hourLabels = QUARTERS[mode].filter(({ angle }) =>
-    stampAngles.every((a) => angleGap(angle, a) >= LABEL_CLEARANCE)
-  );
-
-  const tickCount = mode === "24h" ? 24 : 12;
   const hasOver = segments.some((s) => s.over);
   const pill = nowAngle !== null ? place(nowAngle, R + 34) : null;
 
@@ -204,12 +182,23 @@ export function DayClock({
             />
           )}
 
-          {Array.from({ length: tickCount }, (_, i) => {
-            const a = (i / tickCount) * 360;
-            const p1 = polar(a, R + 9);
-            const p2 = polar(a, R + 12);
+          {/* Minute ticks just inside the ring; the longer ones sit by the numbers. */}
+          {Array.from({ length: 60 }, (_, i) => {
+            const a = i * 6;
+            const major = i % 5 === 0;
+            const p1 = polar(a, major ? R - 17 : R - 14);
+            const p2 = polar(a, R - 11);
             return (
-              <line key={i} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="var(--border-strong)" strokeWidth={1.5} />
+              <line
+                key={i}
+                x1={p1.x}
+                y1={p1.y}
+                x2={p2.x}
+                y2={p2.y}
+                stroke={major ? "var(--subtle-foreground)" : "var(--border-strong)"}
+                strokeOpacity={major ? 0.7 : 1}
+                strokeWidth={major ? 1.5 : 1}
+              />
             );
           })}
 
@@ -241,34 +230,41 @@ export function DayClock({
               );
             })}
 
+          {/* The hand: from just behind the centre to the inside of the ring. */}
           {nowAngle !== null &&
             (() => {
-              const inner = polar(nowAngle, R - 26);
-              const outer = polar(nowAngle, R + 18);
+              const tail = polar(nowAngle + 180, 10);
+              const tip = polar(nowAngle, R - 9);
               return (
-                <>
-                  <line
-                    x1={inner.x}
-                    y1={inner.y}
-                    x2={outer.x}
-                    y2={outer.y}
-                    stroke="var(--foreground)"
-                    strokeWidth={2.5}
-                    strokeLinecap="round"
-                  />
-                  <circle cx={inner.x} cy={inner.y} r={3.5} fill="var(--foreground)" />
-                </>
+                <line
+                  x1={tail.x}
+                  y1={tail.y}
+                  x2={tip.x}
+                  y2={tip.y}
+                  stroke="var(--foreground)"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                />
               );
             })()}
+          <circle cx={CX} cy={CY} r={6} fill="var(--foreground)" />
+          <circle cx={CX} cy={CY} r={2.5} fill="var(--surface-2)" />
         </svg>
 
         <div aria-hidden="true">
-          {hourLabels.map(({ angle, text }) => {
-            const pos = place(angle, R + 24);
+          {FACE[mode].map(({ angle, text }) => {
+            const pos = place(angle, R - 29);
+            // The number by the hand is brighter and sits on a patch of the well, so the hand passes behind it.
+            const near = nowAngle !== null && angleGap(angle, nowAngle) < NEAR_HAND;
             return (
               <span
                 key={text}
-                className="tabular pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-xs text-subtle-foreground"
+                className={cn(
+                  "tabular pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 leading-none",
+                  near
+                    ? "rounded-sm bg-surface-2 px-0.5 text-[12.5px] font-semibold text-foreground"
+                    : "text-[11px] text-subtle-foreground"
+                )}
                 style={{ left: pos.left, top: pos.top }}
               >
                 {text}
@@ -302,10 +298,6 @@ export function DayClock({
             </span>
           )}
 
-          <div className="pointer-events-none absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-0.5">
-            <RollingText value={centerValue} className="tabular text-[26px] leading-none font-medium text-foreground" />
-            <span className="text-xs text-muted-foreground">{centerLabel}</span>
-          </div>
         </div>
       </div>
 

@@ -1,19 +1,21 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { formatMaybe, parseTrackerDuration } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 
 /**
  * Text that edits in place: looks like plain text, becomes a field on hover /
  * focus. Commits on blur or Enter (Shift+Enter = new line when multiline),
- * Escape reverts. No save button anywhere.
+ * Escape reverts. No save button anywhere. `wrap` keeps it one value with no
+ * line breaks but lets long text wrap onto more lines (task titles).
  */
 export function InlineText({
   value,
   onCommit,
   placeholder,
   multiline = false,
+  wrap = false,
   required = false,
   readOnly = false,
   maxLength = 500,
@@ -25,6 +27,8 @@ export function InlineText({
   onCommit: (next: string) => void;
   placeholder?: string;
   multiline?: boolean;
+  /** One line of text that wraps instead of scrolling; Enter always commits. */
+  wrap?: boolean;
   /** Empty input reverts instead of committing "". */
   required?: boolean;
   readOnly?: boolean;
@@ -38,6 +42,21 @@ export function InlineText({
   const [draft, setDraft] = useState<string | null>(null);
   const cancelled = useRef(false);
   const shown = draft ?? value ?? "";
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Browsers without `field-sizing: content` get the textarea's height set by hand.
+  useLayoutEffect(() => {
+    const el = areaRef.current;
+    if (!el || CSS.supports("field-sizing", "content")) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shown]);
 
   const commit = () => {
     const next = (draft ?? "").trim();
@@ -77,14 +96,21 @@ export function InlineText({
     placeholder: readOnly ? undefined : placeholder,
     "aria-label": ariaLabel,
     onFocus: () => !readOnly && setDraft(value ?? ""),
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
+    // A wrapping title stays one line of text: pasted line breaks become spaces.
+    onChange: (e: { target: { value: string } }) =>
+      setDraft(wrap && !multiline ? e.target.value.replace(/\s*\n\s*/g, " ") : e.target.value),
     onBlur: commit,
     onKeyDown,
     spellCheck: draft !== null,
   };
 
-  return multiline ? (
-    <textarea rows={1} {...common} className={cn(base, "block resize-none field-sizing-content")} />
+  return multiline || wrap ? (
+    <textarea
+      ref={areaRef}
+      rows={1}
+      {...common}
+      className={cn(base, "block resize-none overflow-hidden wrap-break-word field-sizing-content")}
+    />
   ) : (
     <input type="text" {...common} className={base} />
   );

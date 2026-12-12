@@ -185,6 +185,17 @@ export function daysAgoLabel(from: string, ref: string, short = false): string {
   return n === 1 ? "yesterday" : `${n} days ago`;
 }
 
+/** Why a task with logged time can't move to the backlog (client toast + server error). */
+export const BACKLOG_HAS_TIME_MESSAGE =
+  "This task has logged time, so it stays on its day. Tick it done or leave it open.";
+
+/** What a carried task brings to the next day: the rest of its estimate (its logged time stays behind). */
+export function carriedEstimate(estimate: number | null, actual: number | null): number | null {
+  if (estimate === null) return null;
+  const rest = estimate - (actual ?? 0);
+  return rest > 0 ? rest : estimate;
+}
+
 /** "Today", "Yesterday", "Tomorrow" or "Mon 17 Nov". */
 export function relativeDayLabel(key: string, today: string): string {
   if (key === today) return "Today";
@@ -222,4 +233,26 @@ export function withoutDoneLogs(task: Pick<TrackerTask, "logs" | "actualMinutes"
   const added = task.logs.filter((l) => l.fromDone).reduce((s, l) => s + l.minutes, 0);
   const actual = Math.max(0, (task.actualMinutes ?? 0) - added);
   return { logs: task.logs.filter((l) => !l.fromDone), actualMinutes: actual > 0 ? actual : null };
+}
+
+/**
+ * "Break into blocks": the preset's ladder (50 → 50, 40, 30, 20, 10), repeated
+ * until it covers the estimate, the last block trimmed to fit. No estimate = one
+ * full ladder.
+ */
+export function blockLadder(preset: number, estimate: number | null): number[] {
+  const one: number[] = [];
+  for (let m = preset; m >= 10; m -= 10) one.push(m);
+  if (!estimate || estimate <= 0) return one;
+  const out: number[] = [];
+  let sum = 0;
+  while (sum < estimate) {
+    for (const m of one) {
+      if (sum >= estimate) break;
+      const b = Math.min(m, estimate - sum);
+      out.push(b);
+      sum += b;
+    }
+  }
+  return out;
 }

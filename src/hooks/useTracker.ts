@@ -4,17 +4,25 @@ import { useRef } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import {
+  addBacklogItem,
   addTomorrowItem,
   addTrackerTask,
+  closeTrackerDay,
   deleteTrackerTask,
   dismissCarryIn,
+  getTrackerBacklog,
   getTrackerDay,
   getTrackerHistory,
   completeTrackerTask,
   importCarryIn,
+  moveTaskToBacklog,
+  pullBacklogItems,
+  removeBacklogItem,
   removeTomorrowItem,
+  reopenTrackerDay,
   reorderTrackerTasks,
   setCurrentTask,
+  updateBacklogItem,
   updateTomorrowItem,
   updateTrackerDay,
   updateTrackerTask,
@@ -24,9 +32,11 @@ import { useHydrated } from "@/hooks/useHydrated";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
-import { adjustLogs, dayFullMessage, dayLogRoom, withoutDoneLogs } from "@/lib/tracker";
+import { adjustLogs, BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogRoom, withoutDoneLogs } from "@/lib/tracker";
 import type {
+  BacklogItem,
   TomorrowItem,
+  TrackerBacklogActions,
   TrackerDayActions,
   TrackerDayData,
   TrackerTask,
@@ -73,7 +83,9 @@ export function useTodayOpenTasks(): number | null {
     enabled: hydrated,
     staleTime: 60_000,
   });
-  return data ? data.day.tasks.filter((t) => !t.done).length : null;
+  if (!data) return null;
+  // A closed day has nothing left to do here: its open tasks moved to tomorrow or stay behind.
+  return data.day.closedAt ? 0 : data.day.tasks.filter((t) => !t.done).length;
 }
 
 export function useTrackerHistory(enabled = true) {
@@ -103,6 +115,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
   const qc = useQueryClient();
   const key = queryKeys.tracker.day(date);
   const mutationKey = [...key, "mutate"];
+  const backlogKey = queryKeys.tracker.backlog();
   const reorderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const { mutate } = useMutation({
@@ -219,6 +232,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
         done: false,
         carry: true,
         carriedFrom: null,
+        blockSize: null,
         logs: [],
       }),
 
@@ -302,7 +316,10 @@ export function useTrackerActions(date: string): TrackerDayActions {
     addTomorrow: ({ title, estimateMinutes }) => {
       const id = tempId();
       mutate({
-        apply: mapDay((day) => ({ ...day, tomorrow: [...day.tomorrow, { id, title, estimateMinutes }] })),
+        apply: mapDay((day) => ({
+          ...day,
+          tomorrow: [...day.tomorrow, { id, title, estimateMinutes, carriedFrom: null, sourceTaskId: null }],
+        })),
         run: () => unwrap(addTomorrowItem({ date, title, estimateMinutes })).then((r) => r.item),
         onSuccess: (item) => settleTomorrow(id, item as TomorrowItem),
       });
@@ -335,5 +352,207 @@ export function useTrackerActions(date: string): TrackerDayActions {
         apply: (d) => ({ ...d, carryIn: null }),
         run: () => unwrap(dismissCarryIn({ date })),
       }),
+
+    closeDay: () =>
+      mutate({
+        // Same rule as the server: ticked open tasks go to the end of the Tomorrow list, titles once.
+        apply: mapDay((day) => {
+          const seen = new Set(day.tomorrow.map((t) => t.title.toLowerCase()));
+          const moved: TomorrowItem[] = [];
+          for (const t of day.tasks) {
+            const k = t.title.toLowerCase();
+            if (t.done || !t.carry || isTemp(t.id) || seen.has(k)) continue;
+            seen.add(k);
+            moved.push({
+              id: tempId(),
+              title: t.title,
+              estimateMinutes: carriedEstimate(t.estimateMinutes, t.actualMinutes),
+              carriedFrom: t.carriedFrom ?? day.date,
+              sourceTaskId: t.id,
+            });
+          }
+          return { ...day, closedAt: new Date().toISOString(), currentTaskId: null, tomorrow: [...day.tomorrow, ...moved] };
+        }),
+        run: () => unwrap(closeTrackerDay({ date })),
+      }),
+
+    reopenDay: () =>
+      mutate({
+        apply: mapDay((day) => ({ ...day, closedAt: null, tomorrow: day.tomorrow.filter((t) => !t.sourceTaskId) })),
+        run: () => unwrap(reopenTrackerDay({ date })),
+      }),
+
+    moveToBacklog: (id) => {
+      const task = current()?.day.tasks.find((t) => t.id === id);
+      if (!task || task.done || isTemp(id)) return;
+      if ((task.actualMinutes ?? 0) > 0) {
+        toast.error(BACKLOG_HAS_TIME_MESSAGE);
+        return;
+      }
+      const temp = tempId();
+      const prevBacklog = qc.getQueryData<BacklogItem[]>(backlogKey);
+      qc.setQueryData<BacklogItem[]>(backlogKey, (b) => [
+        { id: temp, title: task.title, estimateMinutes: task.estimateMinutes, addedOn: task.carriedFrom ?? date },
+        ...(b ?? []),
+      ]);
+      mutate({
+        apply: mapDay((day) => ({
+          ...day,
+          currentTaskId: day.currentTaskId === id ? null : day.currentTaskId,
+          tasks: day.tasks.filter((t) => t.id !== id),
+        })),
+        run: () =>
+          unwrap(moveTaskToBacklog(id))
+            .then((r) => r.item)
+            .catch((e) => {
+              qc.setQueryData(backlogKey, prevBacklog);
+              throw e;
+            }),
+        onSuccess: (item) => {
+          const saved = item as BacklogItem;
+          qc.setQueryData<BacklogItem[]>(backlogKey, (b) => b?.map((x) => (x.id === temp ? saved : x)));
+          undoToast(`Moved “${task.title}” to the backlog`, () =>
+            mutate({
+              apply: (d) => {
+                qc.setQueryData<BacklogItem[]>(backlogKey, (b) => b?.filter((x) => x.id !== saved.id));
+                return d;
+              },
+              run: () =>
+                unwrap(pullBacklogItems({ ids: [saved.id], date, to: "day" })).finally(() =>
+                  qc.invalidateQueries({ queryKey: backlogKey })
+                ),
+            })
+          );
+        },
+      });
+    },
+  };
+}
+
+/* --------------------------------- backlog -------------------------------- */
+
+export function useTrackerBacklog() {
+  return useQuery({ queryKey: queryKeys.tracker.backlog(), queryFn: () => getTrackerBacklog() });
+}
+
+type BacklogOp = {
+  apply?: (items: BacklogItem[]) => BacklogItem[];
+  /** Pulling into the day: its tasks / Tomorrow list change too (shown at once, refetched after). */
+  applyDay?: (d: TrackerDayData) => TrackerDayData;
+  run: () => Promise<unknown>;
+  onSuccess?: (result: unknown) => void;
+};
+
+/** The Backlog card's changes; `pull` targets the open day (`date`). Optimistic, like the day's. */
+export function useBacklogActions(date: string): TrackerBacklogActions {
+  const qc = useQueryClient();
+  const key = queryKeys.tracker.backlog();
+  const dayKey = queryKeys.tracker.day(date);
+  const mutationKey = [...key, "mutate"];
+
+  const { mutate } = useMutation({
+    mutationKey,
+    mutationFn: (op: BacklogOp) => op.run(),
+    onMutate: async (op) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<BacklogItem[]>(key);
+      const prevDay = qc.getQueryData<TrackerDayData>(dayKey);
+      if (prev && op.apply) qc.setQueryData(key, op.apply(prev));
+      if (prevDay && op.applyDay) qc.setQueryData(dayKey, op.applyDay(prevDay));
+      return { prev, prevDay };
+    },
+    onError: (err, op, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+      if (op.applyDay && ctx?.prevDay) qc.setQueryData(dayKey, ctx.prevDay);
+      toast.error(err.message || "Couldn't save that change");
+    },
+    onSuccess: (result, op) => op.onSuccess?.(result),
+    onSettled: (_r, _e, op) => {
+      if (qc.isMutating({ mutationKey }) <= 1) qc.invalidateQueries({ queryKey: key });
+      if (op.applyDay) {
+        qc.invalidateQueries({ queryKey: dayKey });
+        qc.invalidateQueries({ queryKey: queryKeys.tracker.history(), refetchType: "none" });
+      }
+    },
+  });
+
+  const items = () => qc.getQueryData<BacklogItem[]>(key) ?? [];
+
+  const add = (input: { title: string; estimateMinutes: number | null; addedOn?: string }) => {
+    const id = tempId();
+    mutate({
+      apply: (b) => [{ id, title: input.title, estimateMinutes: input.estimateMinutes, addedOn: input.addedOn ?? localDateKey() }, ...b],
+      run: () => unwrap(addBacklogItem(input)).then((r) => r.item),
+      onSuccess: (item) => qc.setQueryData<BacklogItem[]>(key, (b) => b?.map((x) => (x.id === id ? (item as BacklogItem) : x))),
+    });
+  };
+
+  return {
+    add,
+
+    update: (id, patch) =>
+      mutate({
+        apply: (b) => b.map((x) => (x.id === id ? { ...x, ...patch } : x)),
+        run: () => (isTemp(id) ? Promise.resolve() : unwrap(updateBacklogItem({ id, patch }))),
+      }),
+
+    remove: (id) => {
+      const item = items().find((x) => x.id === id);
+      if (!item) return;
+      mutate({
+        apply: (b) => b.filter((x) => x.id !== id),
+        run: () => (isTemp(id) ? Promise.resolve() : unwrap(removeBacklogItem(id))),
+        onSuccess: () =>
+          undoToast(`Removed “${item.title}”`, () =>
+            add({ title: item.title, estimateMinutes: item.estimateMinutes, addedOn: item.addedOn })
+          ),
+      });
+    },
+
+    pull: (ids, to) => {
+      const picked = items().filter((x) => ids.includes(x.id) && !isTemp(x.id));
+      if (picked.length === 0) return;
+      const set = new Set(picked.map((x) => x.id));
+      const age = (x: BacklogItem) => (x.addedOn < date ? x.addedOn : null);
+      mutate({
+        apply: (b) => b.filter((x) => !set.has(x.id)),
+        applyDay: (d) => ({
+          ...d,
+          day:
+            to === "day"
+              ? {
+                  ...d.day,
+                  tasks: [
+                    ...d.day.tasks,
+                    ...picked.map((x) => ({
+                      id: tempId(),
+                      title: x.title,
+                      estimateMinutes: x.estimateMinutes,
+                      actualMinutes: null,
+                      done: false,
+                      carry: true,
+                      carriedFrom: age(x),
+                      blockSize: null,
+                      logs: [],
+                    })),
+                  ],
+                }
+              : {
+                  ...d.day,
+                  tomorrow: [
+                    ...d.day.tomorrow,
+                    ...picked.map((x) => ({
+                      id: tempId(),
+                      title: x.title,
+                      estimateMinutes: x.estimateMinutes,
+                      carriedFrom: age(x),
+                      sourceTaskId: null,
+                    })),
+                  ],
+                },
+        }),
+        run: () => unwrap(pullBacklogItems({ ids: picked.map((x) => x.id), date, to })),
+      });
+    },
   };
 }

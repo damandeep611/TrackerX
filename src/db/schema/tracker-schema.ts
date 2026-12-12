@@ -34,6 +34,11 @@ export const trackerDays = pgTable("tracker_days", {
   learned: text("learned"),
   /** The "from yesterday" banner was used or dismissed for this day. */
   carryInHandled: boolean("carry_in_handled").default(false).notNull(),
+  /**
+   * Set by "Close the day": the carried tasks were copied to this day's Tomorrow
+   * list and the day's tasks are read-only. Null = open. "Reopen day" clears it.
+   */
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [unique("tracker_days_user_date_uq").on(t.userId, t.date)]);
@@ -53,6 +58,8 @@ export const trackerTasks = pgTable("tracker_tasks", {
   carry: boolean("carry").default(true).notNull(),
   /** Date of the day this task was carried over from. */
   carriedFrom: date("carried_from", { mode: "string" }),
+  /** "Break into blocks" preset: the first block's minutes (40, 50 or 90); null = no blocks. */
+  blockSize: integer("block_size"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("tracker_tasks_day_position_idx").on(t.dayId, t.position)]);
 
@@ -72,7 +79,11 @@ export const trackerTaskLogs = pgTable("tracker_task_logs", {
   fromDone: boolean("from_done").default(false).notNull(),
 }, (t) => [index("tracker_task_logs_task_logged_idx").on(t.taskId, t.loggedAt)]);
 
-/** End of day → Tomorrow list. Imported into the next day as tasks when the user accepts. */
+/**
+ * End of day → Tomorrow list. Imported into the next day as tasks when the user accepts.
+ * "Close the day" adds the carried tasks here (with `source_task_id`), so the next
+ * day's banner brings them in; "Reopen day" removes those rows again.
+ */
 export const trackerTomorrow = pgTable("tracker_tomorrow", {
   id: uuid("id").primaryKey().defaultRandom(),
   dayId: uuid("day_id")
@@ -81,5 +92,25 @@ export const trackerTomorrow = pgTable("tracker_tomorrow", {
   position: integer("position").notNull(),
   title: text("title").notNull(),
   estimateMinutes: integer("estimate_minutes"),
+  /** Day the task was first planned, for items moved here by "Close the day". */
+  carriedFrom: date("carried_from", { mode: "string" }),
+  /** The unfinished task this item was moved from ("Close the day"); null for items typed in. */
+  sourceTaskId: uuid("source_task_id").references(() => trackerTasks.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("tracker_tomorrow_day_position_idx").on(t.dayId, t.position)]);
+
+/**
+ * Backlog: tasks with no day yet, pulled into a day (or its Tomorrow list) when
+ * ready. Shown under Done on every day. `added_on` is when the task was first
+ * planned (a task moved here from a day keeps that day), for the age chip.
+ */
+export const trackerBacklog = pgTable("tracker_backlog", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  estimateMinutes: integer("estimate_minutes"),
+  addedOn: date("added_on", { mode: "string" }).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (t) => [index("tracker_backlog_user_created_idx").on(t.userId, t.createdAt)]);

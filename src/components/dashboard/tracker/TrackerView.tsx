@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Lock, Moon, Pencil } from "lucide-react";
+import { ChevronLeft, ChevronRight, Lock, Moon, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -14,8 +14,17 @@ import { fitInWindow, formatClock } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { dayLogRoom, relativeDayLabel, shiftDate } from "@/lib/tracker";
 import { RollingText } from "@/components/ui/metric";
-import type { TrackerCarryIn, TrackerDay, TrackerDayActions, TrackerDaySummary } from "@/types/tracker";
+import type {
+  BacklogItem,
+  TrackerBacklogActions,
+  TrackerCarryIn,
+  TrackerDay,
+  TrackerDayActions,
+  TrackerDaySummary,
+} from "@/types/tracker";
+import { BacklogCard } from "./BacklogCard";
 import { CarryInBanner } from "./CarryInBanner";
+import { ClosedDayCard } from "./ClosedDayCard";
 import { DayClockCard } from "./DayClockCard";
 import { EndOfDayCard } from "./EndOfDayCard";
 import { ReminderNote } from "./ReminderNote";
@@ -42,6 +51,8 @@ export function TrackerView({
   historyLoading,
   loading = false,
   actions,
+  backlog,
+  backlogActions,
   tab,
   onTab,
   onNavigate,
@@ -57,6 +68,9 @@ export function TrackerView({
   /** Another day is loading: show this one read-only and dimmed. */
   loading?: boolean;
   actions: TrackerDayActions;
+  /** Tasks with no day yet (shown under Done on every day). */
+  backlog: BacklogItem[];
+  backlogActions: TrackerBacklogActions;
   tab: TrackerTab;
   onTab: (tab: TrackerTab) => void;
   onNavigate: (date: string) => void;
@@ -69,6 +83,13 @@ export function TrackerView({
   const nowMinute = useNowMinute();
   const [dialMode] = useDialMode();
   const readOnly = loading || (!isToday && editingPast !== day.date);
+  // "Close the day" locks the tasks (and the window) until Reopen day; the note and Tomorrow stay editable.
+  const closed = !!day.closedAt;
+  const tasksReadOnly = readOnly || closed;
+  // A closed day's open tasks moved on (or stay undone): the dial shows only what was logged.
+  const dialDay: TrackerDay = closed
+    ? { ...day, currentTaskId: null, tasks: day.tasks.map((t) => (t.done ? t : { ...t, estimateMinutes: null })) }
+    : day;
   // What the day can still take in logged time (today: up to now; a past day: 24h).
   const logRoom = nowMinute === null ? null : dayLogRoom(day.date, today, nowMinute, day.tasks);
   const go = (d: string) => {
@@ -167,11 +188,11 @@ export function TrackerView({
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,1fr)_23rem]">
             <div className="lg:col-start-2 lg:row-start-1">
               <DayClockCard
-                day={day}
+                day={dialDay}
                 today={today}
                 isToday={isToday}
                 isPast={day.date < today}
-                readOnly={readOnly}
+                readOnly={tasksReadOnly}
                 actions={actions}
                 nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
               />
@@ -196,7 +217,7 @@ export function TrackerView({
                 }
 
                 // Today only: how many Up next tasks still fit before the window ends.
-                const fit = isToday && !readOnly && nowMinute !== null ? fitInWindow(day, current, rest, nowMinute) : null;
+                const fit = isToday && !tasksReadOnly && nowMinute !== null ? fitInWindow(day, current, rest, nowMinute) : null;
                 const until = fit ? formatClock(fit.windowEnd, dialMode) : "";
                 const fitMarker = fit && {
                   count: fit.count,
@@ -221,52 +242,63 @@ export function TrackerView({
 
                 return (
                   <>
-                    <TaskTable
-                      dayDate={day.date}
-                      title="Up next"
-                      tasks={rest}
-                      current={current}
-                      onReleaseCurrent={() => actions.setCurrent(null)}
-                      readOnly={readOnly}
-                      autoFocusAdd={autoFocusAdd}
-                      emptyText="No tasks were planned this day."
-                      onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
-                      fitMarker={fitMarker}
-                      logRoom={logRoom}
-                      actions={{
-                        ...actions,
-                        reorderTasks: (newRestIds) => {
-                          if (!current) {
-                            actions.reorderTasks([...newRestIds, ...done.map((t) => t.id)]);
-                            return;
-                          }
-                          const currentIndex = open.findIndex((t) => t.id === current.id);
-                          const merged = [...newRestIds];
-                          merged.splice(
-                            Math.min(Math.max(currentIndex, 0), merged.length),
-                            0,
-                            current.id
-                          );
-                          actions.reorderTasks([...merged, ...done.map((t) => t.id)]);
-                        },
-                      }}
-                      headerRight={
-                        open.length > 0 ? (
-                          <span className="tabular text-xs text-muted-foreground">
-                            <RollingText value={String(open.length)} />
-                            {openPlanned > 0 ? ` · ${formatDuration(openPlanned)} planned` : ""}
-                          </span>
-                        ) : null
-                      }
-                    />
+                    {closed ? (
+                      <ClosedDayCard
+                        day={day}
+                        nextDayLabel={nextDayLabel}
+                        mode={dialMode}
+                        disabled={readOnly}
+                        onReopen={actions.reopenDay}
+                        onReview={() => setReviewOpen(true)}
+                      />
+                    ) : (
+                      <TaskTable
+                        dayDate={day.date}
+                        title="Up next"
+                        tasks={rest}
+                        current={current}
+                        onReleaseCurrent={() => actions.setCurrent(null)}
+                        readOnly={tasksReadOnly}
+                        autoFocusAdd={autoFocusAdd}
+                        emptyText="No tasks were planned this day."
+                        onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
+                        fitMarker={fitMarker}
+                        logRoom={logRoom}
+                        actions={{
+                          ...actions,
+                          reorderTasks: (newRestIds) => {
+                            if (!current) {
+                              actions.reorderTasks([...newRestIds, ...done.map((t) => t.id)]);
+                              return;
+                            }
+                            const currentIndex = open.findIndex((t) => t.id === current.id);
+                            const merged = [...newRestIds];
+                            merged.splice(
+                              Math.min(Math.max(currentIndex, 0), merged.length),
+                              0,
+                              current.id
+                            );
+                            actions.reorderTasks([...merged, ...done.map((t) => t.id)]);
+                          },
+                        }}
+                        headerRight={
+                          open.length > 0 ? (
+                            <span className="tabular text-xs text-muted-foreground">
+                              <RollingText value={String(open.length)} />
+                              {openPlanned > 0 ? ` · ${formatDuration(openPlanned)} planned` : ""}
+                            </span>
+                          ) : null
+                        }
+                      />
+                    )}
 
                     {done.length > 0 && (
                       <TaskTable
-                        footer={wrapUp(true)}
+                        footer={closed ? undefined : wrapUp(true)}
                         dayDate={day.date}
                         title="Done"
                         tasks={done}
-                        readOnly={readOnly}
+                        readOnly={tasksReadOnly}
                         showAdd={false}
                         reorderable={false}
                         collapsible
@@ -302,7 +334,18 @@ export function TrackerView({
                       />
                     )}
 
-                    {done.length === 0 && wrapUp(false)}
+                    {done.length === 0 && !closed && wrapUp(false)}
+
+                    <BacklogCard
+                      items={backlog}
+                      today={today}
+                      dayLabel={isToday ? "today" : relativeDayLabel(day.date, today)}
+                      nextDayLabel={nextDayLabel}
+                      canAddToDay={!tasksReadOnly}
+                      canAddToTomorrow={!readOnly}
+                      readOnly={loading}
+                      actions={backlogActions}
+                    />
                   </>
                 );
               })()}
@@ -311,6 +354,7 @@ export function TrackerView({
               <TodayLog day={day} isToday={isToday} />
               <TomorrowCard
                 label={relativeDayLabel(shiftDate(day.date, 1), today)}
+                dayDate={day.date}
                 items={day.tomorrow}
                 readOnly={readOnly}
                 actions={actions}
@@ -320,18 +364,87 @@ export function TrackerView({
         </div>
 
         <Sheet open={reviewOpen} onOpenChange={setReviewOpen}>
-          <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-md">
+          <SheetContent side="right" className="w-full gap-0 sm:max-w-md">
             <SheetHeader>
-              <SheetTitle>{isToday ? "Close the day" : `Review · ${relativeDayLabel(day.date, today)}`}</SheetTitle>
+              <SheetTitle>
+                {closed ? "Day closed" : isToday ? "Close the day" : `Review · ${relativeDayLabel(day.date, today)}`}
+              </SheetTitle>
               <SheetDescription>Carry over what&apos;s left, note one thing you learned, plan tomorrow.</SheetDescription>
             </SheetHeader>
-            <div className="px-4 pb-6">
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
               <EndOfDayCard day={day} readOnly={readOnly} actions={actions} />
             </div>
+            {!readOnly && (
+              <CloseDayFooter
+                day={day}
+                nextDayLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
+                onCancel={() => setReviewOpen(false)}
+                onClose={() => {
+                  actions.closeDay();
+                  setReviewOpen(false);
+                }}
+                onReopen={actions.reopenDay}
+              />
+            )}
           </SheetContent>
         </Sheet>
       </PageShell>
     </TooltipProvider>
+  );
+}
+
+/**
+ * Bottom of the End of day sheet: what closing will do, then Close the day (or,
+ * once closed, Reopen day).
+ */
+function CloseDayFooter({
+  day,
+  nextDayLabel,
+  onCancel,
+  onClose,
+  onReopen,
+}: {
+  day: TrackerDay;
+  nextDayLabel: string;
+  onCancel: () => void;
+  onClose: () => void;
+  onReopen: () => void;
+}) {
+  const open = day.tasks.filter((t) => !t.done);
+  const moving = open.filter((t) => t.carry).length;
+  const staying = open.length - moving;
+  const next = nextDayLabel === "Tomorrow" ? "tomorrow" : nextDayLabel;
+  const summary = day.closedAt
+    ? `Closed. Moved tasks are on ${next}'s list.`
+    : [
+        moving > 0
+          ? `${moving} ${moving === 1 ? "task moves" : "tasks move"} to ${next}`
+          : "Nothing moves",
+        staying > 0 && `${staying} ${staying === 1 ? "stays" : "stay"} here as not done`,
+      ]
+        .filter(Boolean)
+        .join(", ") + ". The day's tasks become read-only.";
+
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 border-t border-border bg-card px-4 py-3.5">
+      <p className="min-w-[11rem] flex-1 text-[13px] leading-snug text-muted-foreground">{summary}</p>
+      {day.closedAt ? (
+        <Button variant="outline" onClick={onReopen}>
+          <RotateCcw />
+          Reopen day
+        </Button>
+      ) : (
+        <>
+          <Button variant="ghost" onClick={onCancel}>
+            Not yet
+          </Button>
+          <Button onClick={onClose}>
+            <Moon />
+            Close the day
+          </Button>
+        </>
+      )}
+    </div>
   );
 }
 

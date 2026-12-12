@@ -29,9 +29,13 @@ export function CarryInBanner({
       .reduce((a, t) => a + (t.estimateMinutes ?? 0), 0);
   const from = relativeDayLabel(carryIn.fromDate, today).toLowerCase();
 
+  // Items "Close the day" moved onto the list count as carried over, not planned.
+  const movedIn = carryIn.planned.filter((p) => p.carriedFrom).length;
+  const planned = carryIn.planned.length - movedIn;
+  const carried = carryIn.carried.length + movedIn;
   const parts = [
-    carryIn.planned.length > 0 && `${carryIn.planned.length} planned`,
-    carryIn.carried.length > 0 && `${carryIn.carried.length} carried over`,
+    planned > 0 && `${planned} planned`,
+    carried > 0 && `${carried} carried over`,
   ].filter(Boolean);
 
   return (

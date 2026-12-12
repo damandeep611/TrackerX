@@ -20,6 +20,7 @@ import {
   buildClockSegments,
   dayClockNumbers,
   DEFAULT_WINDOW_START,
+  fitInWindow,
   fitsTwelveHours,
   formatClock,
   type DialMode,
@@ -44,6 +45,8 @@ type DayClockCardProps = {
   actions: TrackerDayActions;
   nextDayLabel: string;
 };
+
+type Tile = { label: string; value: string; tone?: "brand" | "success" | "warning"; hint?: string };
 
 const PRESETS = [4, 6, 8, 10];
 const STEP = 30;
@@ -89,10 +92,39 @@ export function DayClockCard({
   const totalCount = day.tasks.length;
   const carriedCount = day.tasks.filter((t) => !t.done && t.carry).length;
 
-  const centerValue = formatDuration(numbers.logged) || "0m";
-  const centerLabel = day.availableMinutes
-    ? `of ${formatDuration(day.availableMinutes)} logged`
-    : "logged";
+  const loggedText = formatDuration(numbers.logged) || "0m";
+  const live = isToday && !day.closedAt;
+
+  // Fits: how many Up next tasks still fit before the window ends (the same count as the line in Up next).
+  const current = day.tasks.find((t) => t.id === day.currentTaskId && !t.done) ?? null;
+  const upNext = day.tasks.filter((t) => !t.done && t !== current);
+  const fit = live && nowMinute !== null ? fitInWindow(day, current, upNext, nowMinute) : null;
+
+  const tiles: Tile[] = live
+    ? [
+        { label: "Now", value: nowMinute !== null ? formatClock(nowMinute, mode) : "—" },
+        {
+          label: "Left",
+          value: numbers.windowLeft !== null ? formatMaybe(numbers.windowLeft, "0m") : "—",
+          tone: "brand",
+          hint: hasWindow ? `Until ${formatClock(start + (day.availableMinutes ?? 0), mode)}` : "No window set",
+        },
+        { label: "Logged", value: loggedText, tone: "success" },
+        fit && upNext.length > 0
+          ? {
+              label: "Fits",
+              value: `${fit.count} of ${upNext.length}`,
+              tone: fit.count < upNext.length ? "warning" : undefined,
+              hint: `${fit.count} of the ${upNext.length} tasks in Up next fit before your window ends`,
+            }
+          : { label: "Fits", value: "—", hint: hasWindow ? "Nothing left in Up next" : "No window set" },
+      ]
+    : [
+        { label: "Logged", value: formatMaybe(numbers.logged), tone: numbers.logged > 0 ? "success" : undefined },
+        { label: "Planned", value: formatMaybe(numbers.planned) },
+        { label: "Available", value: formatMaybe(day.availableMinutes) },
+        { label: "Done", value: `${doneCount}/${totalCount}` },
+      ];
 
   const windowButtonText =
     day.availableFrom !== null && day.availableMinutes !== null
@@ -102,7 +134,7 @@ export function DayClockCard({
         : "Set your window";
 
   const ariaLabel = [
-    `${centerValue} logged`,
+    `${loggedText} logged`,
     day.availableMinutes
       ? hasWindow
         ? `in a ${formatDuration(day.availableMinutes)} window from ${formatClock(start, mode)} to ${formatClock(start + day.availableMinutes, mode)}`
@@ -193,63 +225,60 @@ export function DayClockCard({
             nowMinute={nowMinute}
             isPast={isPast}
             mode={mode}
-            centerValue={centerValue}
-            centerLabel={centerLabel}
             ariaLabel={ariaLabel}
           />
         </div>
 
-        <div className="mt-3 flex flex-col items-center gap-2 text-center">
-          {isToday && (
-            <>
-              {hasWindow ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    <span className="tabular font-medium text-foreground">
-                      {formatMaybe(numbers.workLeft, "0m")}
-                    </span>{" "}
-                    of work ·{" "}
-                    <span className="tabular font-medium text-foreground">
-                      {numbers.windowLeft !== null ? formatMaybe(numbers.windowLeft, "0m") : "—"}
-                    </span>{" "}
-                    of window left
-                  </p>
-                  {numbers.overBy !== null && (
-                    <span
-                      className={cn(
-                        "tabular rounded-full px-2.5 py-0.5 text-xs font-medium",
-                        numbers.overBy <= 0
-                          ? "bg-success-soft text-success"
-                          : "bg-warning-soft text-warning"
-                      )}
-                    >
-                      {numbers.overBy <= 0
-                        ? `Fits · ${numbers.overBy === 0 ? "0m" : formatDuration(-numbers.overBy)} spare`
-                        : `${formatDuration(numbers.overBy)} more than your window`}
-                    </span>
-                  )}
-                </>
-              ) : (
-                !readOnly && (
+        <dl className="mt-3 grid grid-cols-4 gap-1.5">
+          {tiles.map((t) => (
+            <div key={t.label} title={t.hint} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-3/60 px-2 py-1.5">
+              <dt className="text-[11px] text-muted-foreground">{t.label}</dt>
+              <dd
+                className={cn(
+                  "tabular truncate text-[13.5px] font-semibold",
+                  t.tone === "brand" && "text-brand",
+                  t.tone === "success" && "text-success",
+                  t.tone === "warning" && "text-warning",
+                  !t.tone && "text-foreground"
+                )}
+              >
+                {t.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mt-3 flex flex-col items-center gap-2 text-center empty:hidden">
+          {live &&
+            (hasWindow
+              ? numbers.overBy !== null && (
+                  <span
+                    className={cn(
+                      "tabular rounded-full px-2.5 py-0.5 text-xs font-medium",
+                      numbers.overBy <= 0 ? "bg-success-soft text-success" : "bg-warning-soft text-warning"
+                    )}
+                  >
+                    {numbers.overBy <= 0
+                      ? `${formatMaybe(numbers.workLeft, "0m")} of work fits · ${numbers.overBy === 0 ? "0m" : formatDuration(-numbers.overBy)} spare`
+                      : `${formatDuration(numbers.overBy)} more work than your window`}
+                  </span>
+                )
+              : !readOnly && (
                   <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
                     Set your window
                   </Button>
-                )
-              )}
-            </>
-          )}
+                ))}
 
           {isPast && (
             <>
-              <p className="text-sm text-muted-foreground">
-                <span className="tabular text-foreground">
-                  {doneCount} of {totalCount}
-                </span>{" "}
-                done
-                {day.availableMinutes
-                  ? ` · ${Math.round((numbers.logged / day.availableMinutes) * 100)}% of your window used`
-                  : ""}
-              </p>
+              {day.availableMinutes ? (
+                <p className="text-sm text-muted-foreground">
+                  <span className="tabular text-foreground">
+                    {Math.round((numbers.logged / day.availableMinutes) * 100)}%
+                  </span>{" "}
+                  of your window used
+                </p>
+              ) : null}
               {carriedCount > 0 && (
                 <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">
                   {carriedCount} {carriedCount === 1 ? "task" : "tasks"} carried to {nextDayLabel}
@@ -258,27 +287,6 @@ export function DayClockCard({
             </>
           )}
         </div>
-
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-border pt-3 text-sm">
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-muted-foreground">Logged</dt>
-            <dd className="tabular text-foreground">{formatMaybe(numbers.logged)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-muted-foreground">Planned</dt>
-            <dd className="tabular text-foreground">{formatMaybe(numbers.planned)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-muted-foreground">Available</dt>
-            <dd className="tabular text-foreground">{formatMaybe(day.availableMinutes)}</dd>
-          </div>
-          <div className="flex items-center justify-between gap-2">
-            <dt className="text-muted-foreground">Done</dt>
-            <dd className="tabular text-foreground">
-              {doneCount}/{totalCount}
-            </dd>
-          </div>
-        </dl>
       </Well>
 
       {dialogOpen && (

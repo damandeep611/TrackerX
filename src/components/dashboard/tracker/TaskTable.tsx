@@ -3,9 +3,11 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, Reorder, useDragControls, useReducedMotion } from "motion/react";
 import {
+  Archive,
   ArrowDown,
   ArrowUp,
   ArrowUpToLine,
+  Blocks,
   Check,
   ChevronDown,
   CornerDownLeft,
@@ -25,16 +27,27 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ProgressBar, RollingText } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
-import { daysAgoLabel, formatShortDate, splitTitleTime } from "@/lib/tracker";
+import { blockLadder, daysAgoLabel, formatShortDate, splitTitleTime } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
-import { MAX_TRACKER_TASK_MINUTES, type TrackerDayActions, type TrackerTask } from "@/types/tracker";
+import {
+  BLOCK_PRESETS,
+  MAX_TRACKER_TASK_MINUTES,
+  MAX_TRACKER_TITLE_LENGTH,
+  type TrackerDayActions,
+  type TrackerTask,
+} from "@/types/tracker";
+import { BlockChips, ladderPreview } from "./BlockChips";
 import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
 
@@ -89,7 +102,8 @@ export function TaskTable({
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
-  actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks" | "completeTask">;
+  actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks" | "completeTask"> &
+    Partial<Pick<TrackerDayActions, "moveToBacklog">>;
   /** Focus "Add a task" on mount (the sidebar's N shortcut). */
   autoFocusAdd?: boolean;
   title?: string;
@@ -169,6 +183,7 @@ export function TaskTable({
           onUpdate={(patch) => actions.updateTask(task.id, patch)}
           onComplete={(minutes) => actions.completeTask(task.id, minutes)}
           onDelete={() => actions.deleteTask(task.id)}
+          onToBacklog={actions.moveToBacklog && !task.done ? () => actions.moveToBacklog?.(task.id) : undefined}
           onMove={(by) => move(task.id, by)}
           onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
         />,
@@ -197,6 +212,7 @@ export function TaskTable({
           onUpdate={(patch) => actions.updateTask(current.id, patch)}
           onComplete={(minutes) => actions.completeTask(current.id, minutes)}
           onDelete={() => actions.deleteTask(current.id)}
+          onToBacklog={actions.moveToBacklog ? () => actions.moveToBacklog?.(current.id) : undefined}
           onMove={() => {}}
         />
       )}
@@ -303,6 +319,7 @@ function TaskRow({
   onUpdate,
   onComplete,
   onDelete,
+  onToBacklog,
   onMove,
   onMakeCurrent,
   isCurrent = false,
@@ -322,6 +339,8 @@ function TaskRow({
   onUpdate: (patch: Partial<TrackerTask>) => void;
   onComplete: (minutes: number) => void;
   onDelete: () => void;
+  /** Open tasks in Up next: leave the day for the backlog. */
+  onToBacklog?: () => void;
   onMove: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
   /** The pinned "now" row: live dot, brand edge, quick-add strip, ⏸ instead of ▶. */
@@ -344,6 +363,14 @@ function TaskRow({
   };
   const over =
     task.estimateMinutes && task.actualMinutes ? task.actualMinutes - task.estimateMinutes : 0;
+
+  // Blocks follow the estimate; with none yet, one full ladder becomes the estimate.
+  const setBlocks = (preset: number | null) =>
+    onUpdate(
+      preset === null || task.estimateMinutes
+        ? { blockSize: preset }
+        : { blockSize: preset, estimateMinutes: blockLadder(preset, null).reduce((s, m) => s + m, 0) }
+    );
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (readOnly || !reorderable || !e.altKey) return;
@@ -432,28 +459,29 @@ function TaskRow({
           onToggle={toggleDone}
         />
 
-        {/* Task title (one line; titles run 80% of body size to keep the list compact). */}
+        {/* Task title: wraps onto more lines when long; titles run 80% of body size to keep the list compact. */}
         <motion.div
           className={cn("min-w-0 flex-1 sm:pr-0", twoActions ? "pr-16" : "pr-9")}
           animate={{ opacity: task.done ? 0.55 : 1 }}
           transition={{ duration: duration.slow, ease: ease.out }}
         >
-          <div className="flex min-h-7 min-w-0 items-center gap-2">
+          <div className="flex min-h-7 min-w-0 items-start gap-2 py-[3px]">
             {isCurrent && (
-              <span className="flex sm:hidden">
+              <span className="flex h-[21px] items-center sm:hidden">
                 <LiveDot />
               </span>
             )}
-            <span className="relative min-w-0">
+            <span className="relative min-w-0 flex-1">
             <InlineText
               value={task.title}
               onCommit={(title) => onUpdate({ title })}
+              wrap
               required
               readOnly={readOnly}
-              maxLength={200}
+              maxLength={MAX_TRACKER_TITLE_LENGTH}
               aria-label="Task"
               className={cn(
-                "truncate text-[11.5px] font-medium text-foreground transition-colors duration-300",
+                "text-[11.5px] leading-[17px] font-medium text-foreground transition-colors duration-300",
                 (task.done || settling) && "text-muted-foreground"
               )}
             />
@@ -462,13 +490,24 @@ function TaskRow({
             {task.carriedFrom && (
               <span
                 title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}
-                className="hidden shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground sm:inline-flex"
+                className="mt-0.5 hidden shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground sm:inline-flex"
               >
                 <CornerDownRight className="size-3" aria-hidden />
                 {dayDate ? daysAgoLabel(task.carriedFrom, dayDate, true) : formatShortDate(task.carriedFrom)}
               </span>
             )}
           </div>
+          {task.blockSize && !task.done && !settling && (
+            <BlockChips
+              task={task}
+              readOnly={readOnly}
+              logRoom={logRoom}
+              onLog={(m) =>
+                onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, (task.actualMinutes ?? 0) + m) })
+              }
+              onFinish={(m) => settle(task.id, m)}
+            />
+          )}
         </motion.div>
 
         {/* Times: "est / actual" in one column; under the title on phones. */}
@@ -559,6 +598,8 @@ function TaskRow({
               onMove={onMove}
               onMakeCurrent={onMakeCurrent}
               onRelease={isCurrent ? onRelease : undefined}
+              onToBacklog={onToBacklog}
+              onBlocks={task.done ? undefined : setBlocks}
               onDelete={onDelete}
             />
           </div>
@@ -822,6 +863,8 @@ function RowMenu({
   onMove,
   onMakeCurrent,
   onRelease,
+  onToBacklog,
+  onBlocks,
   onDelete,
 }: {
   task: TrackerTask;
@@ -832,8 +875,12 @@ function RowMenu({
   onMove: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
   onRelease?: () => void;
+  onToBacklog?: () => void;
+  /** Open tasks: pick a block preset, or null to remove the blocks. */
+  onBlocks?: (preset: number | null) => void;
   onDelete: () => void;
 }) {
+  const hasTime = (task.actualMinutes ?? 0) > 0;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -877,7 +924,48 @@ function RowMenu({
             </DropdownMenuItem>
           </>
         )}
+        {onBlocks && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Blocks />
+              Break into blocks
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-64">
+              <DropdownMenuLabel className="flex items-center justify-between text-xs font-normal text-muted-foreground">
+                <span>Blocks drop by 10m</span>
+                <span className="tabular">
+                  {task.estimateMinutes ? `for ${formatDuration(task.estimateMinutes)}` : "no estimate yet"}
+                </span>
+              </DropdownMenuLabel>
+              {BLOCK_PRESETS.map((p) => (
+                <DropdownMenuItem key={p} onSelect={() => onBlocks(p)} className="items-start">
+                  <span className="tabular w-10 shrink-0 font-medium">{p}/10</span>
+                  <span className="tabular min-w-0 flex-1 text-[11.5px] break-words text-muted-foreground">
+                    {ladderPreview(p, task.estimateMinutes)}
+                  </span>
+                  {task.blockSize === p && <Check className="mt-0.5 text-brand" aria-label="Chosen" />}
+                </DropdownMenuItem>
+              ))}
+              {task.blockSize && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => onBlocks(null)}>Remove blocks</DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuSeparator />
+        {onToBacklog && (
+          <DropdownMenuItem
+            disabled={hasTime}
+            title={hasTime ? "It has logged time, so it stays on this day." : undefined}
+            onSelect={onToBacklog}
+          >
+            <Archive />
+            Move to backlog
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem variant="destructive" onSelect={onDelete}>
           <Trash2 />
           Delete
@@ -956,7 +1044,7 @@ function AddTaskRow({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Escape" && setTitle("")}
-        maxLength={200}
+        maxLength={MAX_TRACKER_TITLE_LENGTH}
         placeholder={first ? "What's the first thing today? e.g. Plan the week 30m" : "Add a task… e.g. Fix auth bug 1h30"}
         aria-label="New task"
         className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground sm:col-span-2"

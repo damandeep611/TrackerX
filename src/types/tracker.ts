@@ -5,6 +5,10 @@
 
 /** Longest estimate / actual time for one task (12h). Not the 3h log cap. */
 export const MAX_TRACKER_TASK_MINUTES = 12 * 60;
+/** Longest task title: about 100 words. Long titles wrap in the list. */
+export const MAX_TRACKER_TITLE_LENGTH = 600;
+/** "Break into blocks": 40/10, 50/10, 90/10. Each is a ladder that drops by 10 (50 → 50·40·30·20·10). */
+export const BLOCK_PRESETS = [40, 50, 90] as const;
 /** Longest "available time" for a day. */
 export const MAX_AVAILABLE_MINUTES = 16 * 60;
 
@@ -32,6 +36,8 @@ export interface TrackerTask {
   carry: boolean;
   /** Day this task was first planned, if it was carried over (kept across repeated carry-overs). */
   carriedFrom: string | null;
+  /** "Break into blocks" preset (first block, in minutes: one of `BLOCK_PRESETS`); null = none. */
+  blockSize: number | null;
   /** Oldest first. */
   logs: TrackerTimeLog[];
 }
@@ -41,6 +47,10 @@ export interface TomorrowItem {
   id: string;
   title: string;
   estimateMinutes: number | null;
+  /** Moved here by "Close the day": the day the task was first planned. */
+  carriedFrom: string | null;
+  /** Moved here by "Close the day": the unfinished task it came from. */
+  sourceTaskId: string | null;
 }
 
 export interface TrackerDay {
@@ -55,6 +65,8 @@ export interface TrackerDay {
   reminder: string | null;
   /** End of day → "One thing I learned". */
   learned: string | null;
+  /** When "Close the day" ran (ISO); null = open. A closed day's tasks are read-only. */
+  closedAt: string | null;
   tasks: TrackerTask[];
   tomorrow: TomorrowItem[];
 }
@@ -76,6 +88,7 @@ export interface TrackerDayData {
 export const TRACKER_HISTORY_DAYS = 91;
 export const MAX_TASKS_PER_DAY = 100;
 export const MAX_TOMORROW_ITEMS = 50;
+export const MAX_BACKLOG_ITEMS = 200;
 
 /** One row of the History tab. */
 export interface TrackerDaySummary {
@@ -96,7 +109,7 @@ export interface TrackerDaySummary {
 }
 
 export type TrackerTaskPatch = Partial<
-  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry">
+  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize">
 >;
 
 export type TrackerDayPatch = Partial<
@@ -104,6 +117,25 @@ export type TrackerDayPatch = Partial<
 >;
 
 export type TomorrowPatch = Partial<Pick<TomorrowItem, "title" | "estimateMinutes">>;
+
+/** A task with no day yet (the Backlog under Done). */
+export interface BacklogItem {
+  id: string;
+  title: string;
+  estimateMinutes: number | null;
+  /** When it was first planned ("YYYY-MM-DD"); the age chip counts from here. */
+  addedOn: string;
+}
+
+export type BacklogPatch = Partial<Pick<BacklogItem, "title" | "estimateMinutes">>;
+
+/** The Backlog card's changes; `pull` moves items into the open day or its Tomorrow list. */
+export interface TrackerBacklogActions {
+  add: (input: { title: string; estimateMinutes: number | null }) => void;
+  update: (id: string, patch: BacklogPatch) => void;
+  remove: (id: string) => void;
+  pull: (ids: string[], to: "day" | "tomorrow") => void;
+}
 
 /**
  * Everything the Today view can change. The design preview implements it with
@@ -123,4 +155,10 @@ export interface TrackerDayActions {
   removeTomorrow: (id: string) => void;
   importCarryIn: () => void;
   dismissCarryIn: () => void;
+  /** Moves the ticked unfinished tasks to the Tomorrow list and locks the day's tasks. */
+  closeDay: () => void;
+  /** Undoes closeDay: takes the moved items off the Tomorrow list, tasks editable again. */
+  reopenDay: () => void;
+  /** An open task with no logged time leaves the day for the Backlog. */
+  moveToBacklog: (taskId: string) => void;
 }

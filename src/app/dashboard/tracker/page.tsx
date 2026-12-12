@@ -1,5 +1,5 @@
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
-import { getTrackerDay, getTrackerHistory } from "@/actions/trackerActions";
+import { getTrackerBacklog, getTrackerDay, getTrackerHistory } from "@/actions/trackerActions";
 import { TrackerPage } from "@/components/dashboard/tracker/TrackerPage";
 import { getQueryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -30,6 +30,9 @@ export default async function TrackerRoute({
   const queryClient = getQueryClient();
   await Promise.all([
     queryClient.prefetchQuery({ queryKey: queryKeys.tracker.day(date), queryFn: () => getTrackerDay(date) }),
+    tab === "day"
+      ? queryClient.prefetchQuery({ queryKey: queryKeys.tracker.backlog(), queryFn: () => getTrackerBacklog() })
+      : null,
     tab === "history"
       ? queryClient.prefetchQuery({ queryKey: queryKeys.tracker.history(), queryFn: () => getTrackerHistory() })
       : null,

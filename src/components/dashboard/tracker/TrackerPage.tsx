@@ -4,7 +4,13 @@ import { useSearchParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { useTrackerActions, useTrackerDay, useTrackerHistory } from "@/hooks/useTracker";
+import {
+  useBacklogActions,
+  useTrackerActions,
+  useTrackerBacklog,
+  useTrackerDay,
+  useTrackerHistory,
+} from "@/hooks/useTracker";
 import { TrackerSkeleton } from "./TrackerSkeleton";
 import { TrackerView, type TrackerTab } from "./TrackerView";
 
@@ -33,6 +39,8 @@ export function TrackerPage({
   const dayQuery = useTrackerDay(date);
   const historyQuery = useTrackerHistory(tab === "history");
   const actions = useTrackerActions(date);
+  const backlogQuery = useTrackerBacklog();
+  const backlogActions = useBacklogActions(date);
 
   const syncUrl = (nextDate: string, nextTab: TrackerTab) => {
     const params = new URLSearchParams();
@@ -72,6 +80,8 @@ export function TrackerPage({
       loading={dayQuery.isPlaceholderData}
       historyLoading={tab === "history" && !historyQuery.data}
       actions={actions}
+      backlog={backlogQuery.data ?? []}
+      backlogActions={backlogActions}
       autoFocusAdd={focusAdd}
       tab={tab}
       onTab={(t) => syncUrl(date, t)}

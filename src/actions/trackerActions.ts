@@ -1,20 +1,24 @@
 "use server";
 
-import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
-import { trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
+import { trackerBacklog, trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
-import { getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
-import { dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
+import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
+import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
 import { getUserNow, getUserToday } from "@/lib/user-today";
 import { parseInput, tryParseInput, zDateKey, zId, zOptionalText, zText } from "@/lib/validation";
 import {
+  BLOCK_PRESETS,
   MAX_AVAILABLE_MINUTES,
+  MAX_BACKLOG_ITEMS,
   MAX_TASKS_PER_DAY,
   MAX_TOMORROW_ITEMS,
   MAX_TRACKER_TASK_MINUTES,
+  MAX_TRACKER_TITLE_LENGTH,
   TRACKER_HISTORY_DAYS,
+  type BacklogItem,
   type TomorrowItem,
   type TrackerCarryIn,
   type TrackerDayData,
@@ -33,7 +37,7 @@ const INVALID = "Invalid input";
 const CARRY_IN_LOOKBACK_DAYS = 14;
 
 const zMinutes = z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES).nullable();
-const zTitle = zText(200);
+const zTitle = zText(MAX_TRACKER_TITLE_LENGTH);
 
 const taskCols = {
   id: trackerTasks.id,
@@ -43,25 +47,41 @@ const taskCols = {
   done: trackerTasks.done,
   carry: trackerTasks.carry,
   carriedFrom: trackerTasks.carriedFrom,
+  blockSize: trackerTasks.blockSize,
 };
 
 const tomorrowCols = {
   id: trackerTomorrow.id,
   title: trackerTomorrow.title,
   estimateMinutes: trackerTomorrow.estimateMinutes,
+  carriedFrom: trackerTomorrow.carriedFrom,
+  sourceTaskId: trackerTomorrow.sourceTaskId,
 };
 
 /** More time than the day can hold (see `dayLogCap`); the message goes to the toast. */
 class DayLimitError extends Error {}
 
-/** Runs a mutation; "not found / not yours" and "day is full" become a result instead of a throw. */
+/** A change to the tasks of a day that "Close the day" locked. */
+class DayClosedError extends Error {
+  constructor() {
+    super("This day is closed. Reopen it to change its tasks.");
+  }
+}
+
+/** Runs a mutation; "not found / not yours", "day is full" and "day is closed" become a result instead of a throw. */
 async function guard<T extends object>(fn: () => Promise<Result<T>>): Promise<Result<T>> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof NotFoundError || e instanceof DayLimitError) return fail(e.message);
+    if (e instanceof NotFoundError || e instanceof DayLimitError || e instanceof DayClosedError) return fail(e.message);
     throw e;
   }
+}
+
+/** Throws DayClosedError when the day was closed (its tasks are read-only until reopened). */
+async function assertDayOpen(tx: Tx | typeof db, dayId: string) {
+  const [row] = await tx.select({ closedAt: trackerDays.closedAt }).from(trackerDays).where(eq(trackerDays.id, dayId));
+  if (row?.closedAt) throw new DayClosedError();
 }
 
 /** Slack for the browser's clock running a little ahead of the server's. */
@@ -198,7 +218,7 @@ async function writeActualChange(tx: Tx, taskId: string, before: number, after: 
 /** What the previous tracked day left for `date`: unfinished tasks marked "carry" + its Tomorrow list. */
 async function computeCarryIn(userId: string, date: string): Promise<TrackerCarryIn | null> {
   const [prev] = await db
-    .select({ id: trackerDays.id, date: trackerDays.date })
+    .select({ id: trackerDays.id, date: trackerDays.date, closedAt: trackerDays.closedAt })
     .from(trackerDays)
     .where(
       and(
@@ -212,11 +232,14 @@ async function computeCarryIn(userId: string, date: string): Promise<TrackerCarr
   if (!prev) return null;
 
   const [carried, planned] = await Promise.all([
-    db
-      .select(taskCols)
-      .from(trackerTasks)
-      .where(and(eq(trackerTasks.dayId, prev.id), eq(trackerTasks.done, false), eq(trackerTasks.carry, true)))
-      .orderBy(asc(trackerTasks.position)),
+    // A closed day already moved its carried tasks into its Tomorrow list.
+    prev.closedAt
+      ? Promise.resolve([])
+      : db
+          .select(taskCols)
+          .from(trackerTasks)
+          .where(and(eq(trackerTasks.dayId, prev.id), eq(trackerTasks.done, false), eq(trackerTasks.carry, true)))
+          .orderBy(asc(trackerTasks.position)),
     db.select(tomorrowCols).from(trackerTomorrow).where(eq(trackerTomorrow.dayId, prev.id)).orderBy(asc(trackerTomorrow.position)),
   ]);
   if (carried.length === 0 && planned.length === 0) return null;
@@ -265,6 +288,7 @@ export async function getTrackerDay(date: string): Promise<TrackerDayData> {
       currentTaskId,
       reminder,
       learned: row?.learned ?? null,
+      closedAt: row?.closedAt?.toISOString() ?? null,
       tasks,
       tomorrow,
     },
@@ -303,6 +327,7 @@ export async function getTrackerHistory(): Promise<TrackerDaySummary[]> {
       currentTaskId: d.currentTaskId,
       reminder: d.reminder,
       learned: d.learned,
+      closedAt: d.closedAt?.toISOString() ?? null,
       tasks: byDay.get(d.id) ?? [],
       tomorrow: [],
     })
@@ -371,6 +396,7 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
   const dayId = await ensureDay(userId, data.date);
 
   return guard(() => db.transaction(async (tx) => {
+    await assertDayOpen(tx, dayId);
     // Undo of a delete brings its time back: it must still fit in the day.
     await assertDayRoom(tx, dayId, data.date, data.actualMinutes ?? 0);
     const existing = await tx
@@ -420,6 +446,12 @@ const taskPatchInput = z.object({
       actualMinutes: zMinutes.optional(),
       done: z.boolean().optional(),
       carry: z.boolean().optional(),
+      blockSize: z
+        .number()
+        .int()
+        .refine((n) => (BLOCK_PRESETS as readonly number[]).includes(n))
+        .nullable()
+        .optional(),
     })
     .strict(),
 });
@@ -432,26 +464,23 @@ export async function setCurrentTask(input: z.input<typeof currentInput>): Promi
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
 
-  if (data.taskId !== null) {
-    const [task] = await db
-      .select({ id: trackerTasks.id })
-      .from(trackerTasks)
-      .where(
-        and(
-          eq(trackerTasks.id, data.taskId),
-          eq(trackerTasks.dayId, dayId),
-          eq(trackerTasks.done, false)
-        )
-      )
-      .limit(1);
-    if (!task) return fail(INVALID);
-  }
+  return guard(async () => {
+    await assertDayOpen(db, dayId);
+    if (data.taskId !== null) {
+      const [task] = await db
+        .select({ id: trackerTasks.id })
+        .from(trackerTasks)
+        .where(and(eq(trackerTasks.id, data.taskId), eq(trackerTasks.dayId, dayId), eq(trackerTasks.done, false)))
+        .limit(1);
+      if (!task) return fail(INVALID);
+    }
 
-  await db
-    .update(trackerDays)
-    .set({ currentTaskId: data.taskId, updatedAt: new Date() })
-    .where(eq(trackerDays.id, dayId));
-  return { success: true };
+    await db
+      .update(trackerDays)
+      .set({ currentTaskId: data.taskId, updatedAt: new Date() })
+      .where(eq(trackerDays.id, dayId));
+    return { success: true };
+  });
 }
 
 export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): Promise<Result> {
@@ -460,6 +489,7 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
   if (!data) return fail(INVALID);
   return guard(async () => {
     const task = await getOwnedTrackerTask(data.taskId, userId);
+    await assertDayOpen(db, task.dayId);
     const patch: Record<string, unknown> = Object.fromEntries(
       Object.entries(data.patch).filter(([, v]) => v !== undefined)
     );
@@ -511,6 +541,7 @@ export async function completeTrackerTask(input: z.input<typeof completeInput>):
     const task = await getOwnedTrackerTask(data.taskId, userId);
     await db.transaction(async (tx) => {
       await lockDay(tx, task.dayId);
+      await assertDayOpen(tx, task.dayId);
       const [row] = await tx
         .select({ actual: trackerTasks.actualMinutes })
         .from(trackerTasks)
@@ -540,6 +571,7 @@ export async function deleteTrackerTask(taskId: string): Promise<Result> {
   if (!id) return fail(INVALID);
   return guard(async () => {
     const task = await getOwnedTrackerTask(id, userId);
+    await assertDayOpen(db, task.dayId);
     await db.delete(trackerTasks).where(eq(trackerTasks.id, task.id));
     return { success: true };
   });
@@ -557,6 +589,7 @@ export async function reorderTrackerTasks(input: z.input<typeof reorderInput>): 
   if (!data) return fail(INVALID);
   const day = await findDay(userId, data.date);
   if (!day) return fail("Day not found");
+  if (day.closedAt) return fail(new DayClosedError().message);
 
   const current = (
     await db
@@ -654,7 +687,8 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
   const dayId = await ensureDay(userId, data.date);
   const carryIn = await computeCarryIn(userId, data.date);
 
-  return db.transaction(async (tx) => {
+  return guard(() => db.transaction(async (tx) => {
+    await assertDayOpen(tx, dayId);
     const existing = await tx
       .select({ title: trackerTasks.title, position: trackerTasks.position })
       .from(trackerTasks)
@@ -669,9 +703,22 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
       const candidates = [
         ...carryIn.planned.map((p) => {
           const c = carriedByTitle.get(p.title.toLowerCase());
-          return { title: p.title, estimateMinutes: p.estimateMinutes ?? c?.estimateMinutes ?? null, carried: !!c, origin: c?.carriedFrom ?? null };
+          return {
+            title: p.title,
+            estimateMinutes: p.estimateMinutes ?? c?.estimateMinutes ?? null,
+            // Moved by "Close the day" (carriedFrom set) or also carried: it keeps its first day.
+            carried: !!c || !!p.carriedFrom,
+            origin: p.carriedFrom ?? c?.carriedFrom ?? null,
+            blockSize: c?.blockSize ?? null,
+          };
         }),
-        ...carryIn.carried.map((c) => ({ title: c.title, estimateMinutes: c.estimateMinutes, carried: true, origin: c.carriedFrom })),
+        ...carryIn.carried.map((c) => ({
+          title: c.title,
+          estimateMinutes: c.estimateMinutes,
+          carried: true,
+          origin: c.carriedFrom,
+          blockSize: c.blockSize,
+        })),
       ];
       for (const c of candidates) {
         const k = c.title.toLowerCase();
@@ -684,6 +731,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           estimateMinutes: c.estimateMinutes,
           // Keep the first day across repeated carry-overs so "added N days ago" stays honest.
           carriedFrom: c.carried ? (c.origin ?? carryIn.fromDate) : null,
+          blockSize: c.blockSize,
         });
       }
       if (rows.length > 0) await tx.insert(trackerTasks).values(rows);
@@ -691,7 +739,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
 
     await tx.update(trackerDays).set({ carryInHandled: true, updatedAt: new Date() }).where(eq(trackerDays.id, dayId));
     return { success: true as const, added: rows.length };
-  });
+  }));
 }
 
 export async function dismissCarryIn(input: z.input<typeof dateInput>): Promise<Result> {
@@ -701,4 +749,280 @@ export async function dismissCarryIn(input: z.input<typeof dateInput>): Promise<
   const dayId = await ensureDay(userId, data.date);
   await db.update(trackerDays).set({ carryInHandled: true, updatedAt: new Date() }).where(eq(trackerDays.id, dayId));
   return { success: true };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Close the day                                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * "Close the day": the unfinished tasks ticked to carry over go to the end of
+ * this day's Tomorrow list (titles already there are skipped), keeping the day
+ * they were first planned. The tasks stay on this day with their time, and the
+ * day's tasks are read-only until reopened. Closing twice changes nothing.
+ */
+export async function closeTrackerDay(input: z.input<typeof dateInput>): Promise<Result<{ moved: number }>> {
+  const userId = await requireUser();
+  const data = tryParseInput(dateInput, input);
+  if (!data) return fail(INVALID);
+  const dayId = await ensureDay(userId, data.date);
+
+  return db.transaction(async (tx) => {
+    await lockDay(tx, dayId);
+    const [day] = await tx.select({ closedAt: trackerDays.closedAt }).from(trackerDays).where(eq(trackerDays.id, dayId));
+    if (day?.closedAt) return { success: true as const, moved: 0 };
+
+    const [carried, list] = await Promise.all([
+      tx
+        .select({
+          id: trackerTasks.id,
+          title: trackerTasks.title,
+          estimateMinutes: trackerTasks.estimateMinutes,
+          actualMinutes: trackerTasks.actualMinutes,
+          carriedFrom: trackerTasks.carriedFrom,
+        })
+        .from(trackerTasks)
+        .where(and(eq(trackerTasks.dayId, dayId), eq(trackerTasks.done, false), eq(trackerTasks.carry, true)))
+        .orderBy(asc(trackerTasks.position)),
+      tx
+        .select({ title: trackerTomorrow.title, position: trackerTomorrow.position })
+        .from(trackerTomorrow)
+        .where(eq(trackerTomorrow.dayId, dayId)),
+    ]);
+
+    const seen = new Set(list.map((t) => t.title.toLowerCase()));
+    let position = list.reduce((m, t) => Math.max(m, t.position), -1) + 1;
+    const room = MAX_TOMORROW_ITEMS - list.length;
+    const rows: (typeof trackerTomorrow.$inferInsert)[] = [];
+    for (const t of carried) {
+      const k = t.title.toLowerCase();
+      if (seen.has(k)) continue;
+      if (rows.length >= room) return fail(`Tomorrow's list holds up to ${MAX_TOMORROW_ITEMS} items. Remove a few first.`);
+      seen.add(k);
+      rows.push({
+        dayId,
+        position: position++,
+        title: t.title,
+        estimateMinutes: carriedEstimate(t.estimateMinutes, t.actualMinutes),
+        carriedFrom: t.carriedFrom ?? data.date,
+        sourceTaskId: t.id,
+      });
+    }
+    if (rows.length > 0) await tx.insert(trackerTomorrow).values(rows);
+
+    const now = new Date();
+    await tx.update(trackerDays).set({ closedAt: now, currentTaskId: null, updatedAt: now }).where(eq(trackerDays.id, dayId));
+    return { success: true as const, moved: rows.length };
+  });
+}
+
+/** "Reopen day": the items Close the day moved leave the Tomorrow list and the tasks can be edited again. */
+export async function reopenTrackerDay(input: z.input<typeof dateInput>): Promise<Result> {
+  const userId = await requireUser();
+  const data = tryParseInput(dateInput, input);
+  if (!data) return fail(INVALID);
+  const day = await findDay(userId, data.date);
+  if (!day) return fail("Day not found");
+
+  await db.transaction(async (tx) => {
+    await lockDay(tx, day.id);
+    await tx
+      .delete(trackerTomorrow)
+      .where(and(eq(trackerTomorrow.dayId, day.id), isNotNull(trackerTomorrow.sourceTaskId)));
+    await tx.update(trackerDays).set({ closedAt: null, updatedAt: new Date() }).where(eq(trackerDays.id, day.id));
+  });
+  return { success: true };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Backlog                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const backlogCols = {
+  id: trackerBacklog.id,
+  title: trackerBacklog.title,
+  estimateMinutes: trackerBacklog.estimateMinutes,
+  addedOn: trackerBacklog.addedOn,
+};
+
+/** The user's backlog, newest first. */
+export async function getTrackerBacklog(): Promise<BacklogItem[]> {
+  const userId = await requireUser();
+  return db
+    .select(backlogCols)
+    .from(trackerBacklog)
+    .where(eq(trackerBacklog.userId, userId))
+    .orderBy(desc(trackerBacklog.createdAt))
+    .limit(MAX_BACKLOG_ITEMS);
+}
+
+async function backlogCount(userId: string) {
+  const [row] = await db
+    .select({ n: sql<number>`count(*)`.mapWith(Number) })
+    .from(trackerBacklog)
+    .where(eq(trackerBacklog.userId, userId));
+  return row?.n ?? 0;
+}
+
+const BACKLOG_FULL = `The backlog holds up to ${MAX_BACKLOG_ITEMS} tasks`;
+
+const addBacklogInput = z.object({
+  title: zTitle,
+  estimateMinutes: zMinutes.optional(),
+  /** Undo of a remove: keeps the item's age. Defaults to today. */
+  addedOn: zDateKey.optional(),
+});
+
+export async function addBacklogItem(input: z.input<typeof addBacklogInput>): Promise<Result<{ item: BacklogItem }>> {
+  const userId = await requireUser();
+  const data = tryParseInput(addBacklogInput, input);
+  if (!data) return fail(INVALID);
+  if ((await backlogCount(userId)) >= MAX_BACKLOG_ITEMS) return fail(BACKLOG_FULL);
+  const today = await todayKey();
+  const [item] = await db
+    .insert(trackerBacklog)
+    .values({
+      userId,
+      title: data.title,
+      estimateMinutes: data.estimateMinutes ?? null,
+      addedOn: data.addedOn && data.addedOn < today ? data.addedOn : today,
+    })
+    .returning(backlogCols);
+  return { success: true, item };
+}
+
+const backlogPatchInput = z.object({
+  id: zId,
+  patch: z.object({ title: zTitle.optional(), estimateMinutes: zMinutes.optional() }).strict(),
+});
+
+export async function updateBacklogItem(input: z.input<typeof backlogPatchInput>): Promise<Result> {
+  const userId = await requireUser();
+  const data = tryParseInput(backlogPatchInput, input);
+  if (!data) return fail(INVALID);
+  return guard(async () => {
+    const item = await getOwnedBacklogItem(data.id, userId);
+    const patch = Object.fromEntries(Object.entries(data.patch).filter(([, v]) => v !== undefined));
+    if (Object.keys(patch).length > 0) await db.update(trackerBacklog).set(patch).where(eq(trackerBacklog.id, item.id));
+    return { success: true };
+  });
+}
+
+export async function removeBacklogItem(id: string): Promise<Result> {
+  const userId = await requireUser();
+  const itemId = tryParseInput(zId, id);
+  if (!itemId) return fail(INVALID);
+  return guard(async () => {
+    const item = await getOwnedBacklogItem(itemId, userId);
+    await db.delete(trackerBacklog).where(eq(trackerBacklog.id, item.id));
+    return { success: true };
+  });
+}
+
+const pullInput = z.object({
+  ids: z.array(zId).min(1).max(MAX_BACKLOG_ITEMS),
+  date: zDateKey,
+  to: z.enum(["day", "tomorrow"]),
+});
+
+/**
+ * Moves backlog items into `date` (as tasks at the end of the list) or into its
+ * Tomorrow list, then off the backlog. Items keep their age: one planned before
+ * `date` shows the "Nd ago" chip. Ids that aren't the user's are ignored.
+ */
+export async function pullBacklogItems(input: z.input<typeof pullInput>): Promise<Result<{ added: number }>> {
+  const userId = await requireUser();
+  const data = tryParseInput(pullInput, input);
+  if (!data) return fail(INVALID);
+  const items = await db
+    .select(backlogCols)
+    .from(trackerBacklog)
+    .where(and(eq(trackerBacklog.userId, userId), inArray(trackerBacklog.id, data.ids)))
+    .orderBy(desc(trackerBacklog.createdAt));
+  if (items.length === 0) return { success: true, added: 0 };
+  const dayId = await ensureDay(userId, data.date);
+  const age = (i: BacklogItem) => (i.addedOn < data.date ? i.addedOn : null);
+
+  return guard(() =>
+    db.transaction(async (tx) => {
+      await lockDay(tx, dayId);
+      if (data.to === "day") {
+        await assertDayOpen(tx, dayId);
+        const [{ count, maxPos }] = await tx
+          .select({
+            count: sql<number>`count(*)`.mapWith(Number),
+            maxPos: sql<number>`coalesce(max(${trackerTasks.position}), -1)`.mapWith(Number),
+          })
+          .from(trackerTasks)
+          .where(eq(trackerTasks.dayId, dayId));
+        if (count + items.length > MAX_TASKS_PER_DAY) return fail(`A day can hold up to ${MAX_TASKS_PER_DAY} tasks`);
+        await tx.insert(trackerTasks).values(
+          items.map((i, n) => ({
+            dayId,
+            position: maxPos + 1 + n,
+            title: i.title,
+            estimateMinutes: i.estimateMinutes,
+            carriedFrom: age(i),
+          }))
+        );
+      } else {
+        const [{ count, maxPos }] = await tx
+          .select({
+            count: sql<number>`count(*)`.mapWith(Number),
+            maxPos: sql<number>`coalesce(max(${trackerTomorrow.position}), -1)`.mapWith(Number),
+          })
+          .from(trackerTomorrow)
+          .where(eq(trackerTomorrow.dayId, dayId));
+        if (count + items.length > MAX_TOMORROW_ITEMS) return fail(`Up to ${MAX_TOMORROW_ITEMS} items`);
+        await tx.insert(trackerTomorrow).values(
+          items.map((i, n) => ({
+            dayId,
+            position: maxPos + 1 + n,
+            title: i.title,
+            estimateMinutes: i.estimateMinutes,
+            carriedFrom: age(i),
+          }))
+        );
+      }
+      await tx.delete(trackerBacklog).where(inArray(trackerBacklog.id, items.map((i) => i.id)));
+      return { success: true as const, added: items.length };
+    })
+  );
+}
+
+/**
+ * An open task leaves its day for the backlog, keeping the day it was first
+ * planned. Tasks with logged time stay (moving would drop that time from the day).
+ */
+export async function moveTaskToBacklog(taskId: string): Promise<Result<{ item: BacklogItem }>> {
+  const userId = await requireUser();
+  const id = tryParseInput(zId, taskId);
+  if (!id) return fail(INVALID);
+  return guard(async () => {
+    const owned = await getOwnedTrackerTask(id, userId);
+    if ((await backlogCount(userId)) >= MAX_BACKLOG_ITEMS) return fail(BACKLOG_FULL);
+    return db.transaction(async (tx) => {
+      await lockDay(tx, owned.dayId);
+      await assertDayOpen(tx, owned.dayId);
+      const [task] = await tx
+        .select({
+          title: trackerTasks.title,
+          estimateMinutes: trackerTasks.estimateMinutes,
+          actualMinutes: trackerTasks.actualMinutes,
+          done: trackerTasks.done,
+          carriedFrom: trackerTasks.carriedFrom,
+        })
+        .from(trackerTasks)
+        .where(eq(trackerTasks.id, owned.id));
+      if (!task || task.done) return fail("Only open tasks can move to the backlog");
+      if ((task.actualMinutes ?? 0) > 0) return fail(BACKLOG_HAS_TIME_MESSAGE);
+      const [item] = await tx
+        .insert(trackerBacklog)
+        .values({ userId, title: task.title, estimateMinutes: task.estimateMinutes, addedOn: task.carriedFrom ?? owned.date })
+        .returning(backlogCols);
+      // current_task_id clears itself (ON DELETE SET NULL).
+      await tx.delete(trackerTasks).where(eq(trackerTasks.id, owned.id));
+      return { success: true as const, item };
+    });
+  });
 }
