@@ -1,0 +1,1 @@
+ALTER TABLE "tracker_tasks" ADD COLUMN "block_size" integer;
