@@ -6,6 +6,7 @@ import { Card, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/c
 import { ProgressBar } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { formatHours, type SkillInsights } from "@/lib/insights";
+import { cn } from "@/lib/utils";
 import type { SkillTask } from "@/types/skillDashboardTypes";
 
 /** Hours in each of the last 8 weekly blocks; this week in the skill's colour. */
@@ -105,9 +106,19 @@ const SHADES = [1, 0.7, 0.5, 0.34, 0.22];
 
 /**
  * One bar split by task (the four with the most time, then the rest), with a
- * legend under it. Sits at the foot of the skill's progress card.
+ * legend under it. The last part of the skill's progress card.
  */
-export function HoursSplit({ tasks, color, children }: { tasks: SkillTask[]; color: string; children?: ReactNode }) {
+export function HoursSplit({
+  tasks,
+  color,
+  className,
+  children,
+}: {
+  tasks: SkillTask[];
+  color: string;
+  className?: string;
+  children?: ReactNode;
+}) {
   const withTime = tasks.filter((t) => t.minutes > 0).sort((a, b) => b.minutes - a.minutes);
   if (withTime.length === 0) return null;
   const top = withTime.slice(0, withTime.length > 5 ? 4 : 5);
@@ -121,7 +132,7 @@ export function HoursSplit({ tasks, color, children }: { tasks: SkillTask[]; col
   const total = parts.reduce((s, p) => s + p.minutes, 0);
 
   return (
-    <div className="px-2.5 pt-1 pb-2">
+    <div className={cn("min-w-0 px-2.5 pt-1 pb-2", className)}>
       <div className="mb-2.5 flex items-baseline gap-3">
         <h2 className="flex-1 text-sm font-medium text-foreground">{children ?? `Where the ${formatHours(total)} went`}</h2>
         <span className="text-xs text-subtle-foreground">by task</span>
@@ -135,7 +146,7 @@ export function HoursSplit({ tasks, color, children }: { tasks: SkillTask[]; col
         {parts.map((p, i) => (
           <li key={p.key} className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
             <span className="size-2 shrink-0 rounded-[3px]" style={{ background: color, opacity: SHADES[i] }} aria-hidden />
-            <span className="max-w-56 truncate">{p.label}</span>
+            <span className="min-w-0 max-w-56 truncate">{p.label}</span>
             <span className="tabular text-foreground">{formatDuration(p.minutes)}</span>
           </li>
         ))}

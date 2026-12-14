@@ -30,6 +30,7 @@ import { useSkillInsights, useSkillTasks } from "@/hooks/useSkillPage";
 import { useDeleteSkillCard, useUpdateSkillAppearance } from "@/hooks/useSkills";
 import { IconBadge } from "@/components/ui/icon-badge";
 import { isItemIconKey, type ItemIconKey } from "@/lib/item-icons";
+import { cn } from "@/lib/utils";
 import { AppearanceDialog } from "../IconPicker";
 import {
   buildSkillTakeaway,
@@ -66,7 +67,7 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
 
   return (
     <TooltipProvider>
-      <PageShell className="max-w-5xl">
+      <PageShell className="max-w-none">
         <PageHeader
           eyebrow={
             <Link
@@ -96,7 +97,7 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
           <Skeleton className="h-32 rounded-2xl" />
         )}
 
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_23.75rem]">
           <SkillWorkTabs
             skillId={skill.id}
             tasks={tasks}
@@ -123,6 +124,8 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
   // Milestone ticks every 20h (quarters for small targets).
   const step = skill.targetHours >= 60 ? 20 : Math.max(Math.round(skill.targetHours / 4), 1);
   const markers = Array.from({ length: Math.floor(skill.targetHours / step) }, (_, i) => (i + 1) * step);
+  // "Where the hours went" joins the row on wide screens, and sits under it on narrower ones.
+  const hasSplit = tasks.some((t) => t.minutes > 0);
 
   const stats = [
     { label: "This week", value: formatHours(insights.last7.minutes) },
@@ -139,7 +142,12 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
 
   return (
     <Card>
-      <Well className="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+      <Well
+        className={cn(
+          "grid gap-5 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:px-5",
+          hasSplit && "xl:grid-cols-[minmax(0,1.25fr)_auto_minmax(0,1fr)] xl:items-center"
+        )}
+      >
         <div className="min-w-0 space-y-3">
           <div className="flex items-baseline justify-between gap-3">
             <div className="flex items-baseline gap-1">
@@ -160,7 +168,7 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
             label={`${skill.skillName} progress`}
           />
         </div>
-        <dl className="grid grid-cols-3 gap-4 border-t border-border pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
+        <dl className="grid grid-cols-3 gap-4 border-t border-border pt-3 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-6">
           {stats.map((s) => (
             <div key={s.label} className="min-w-16">
               <dt className="text-xs text-muted-foreground">{s.label}</dt>
@@ -168,8 +176,14 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
             </div>
           ))}
         </dl>
+        {hasSplit && (
+          <HoursSplit
+            tasks={tasks}
+            color={skill.skillColor}
+            className="border-t border-border px-0 pt-4 pb-0 sm:col-span-2 xl:col-span-1 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6 xl:[&_ul]:grid xl:[&_ul]:grid-cols-2"
+          />
+        )}
       </Well>
-      <HoursSplit tasks={tasks} color={skill.skillColor} />
     </Card>
   );
 }
