@@ -3,8 +3,6 @@
 Pick one item at a time. ★ = suggested first. **[migration]** = schema change (owner runs `bun run generate` + `bun run migrate`).
 
 
-#### Design inspirations 
-- https://dribbble.com/shots/25000009-ChronoTask-Landing-Page
 
 
 

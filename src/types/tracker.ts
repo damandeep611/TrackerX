@@ -106,7 +106,12 @@ export interface TrackerDaySummary {
   learned: string | null;
   /** The first few task titles, in order. */
   titles: string[];
+  /** Every task with its time logs, in order (History draws each day's bar from these). */
+  tasks: TrackerHistoryTask[];
 }
+
+/** A task as History shows it. */
+export type TrackerHistoryTask = Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "logs">;
 
 export type TrackerTaskPatch = Partial<
   Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize">
@@ -118,7 +123,7 @@ export type TrackerDayPatch = Partial<
 
 export type TomorrowPatch = Partial<Pick<TomorrowItem, "title" | "estimateMinutes">>;
 
-/** A task with no day yet (the Backlog under Done). */
+/** A task with no day yet (the Backlog tab). */
 export interface BacklogItem {
   id: string;
   title: string;
@@ -129,7 +134,7 @@ export interface BacklogItem {
 
 export type BacklogPatch = Partial<Pick<BacklogItem, "title" | "estimateMinutes">>;
 
-/** The Backlog card's changes; `pull` moves items into the open day or its Tomorrow list. */
+/** The Backlog tab's changes; `pull` moves items into the open day or its Tomorrow list. */
 export interface TrackerBacklogActions {
   add: (input: { title: string; estimateMinutes: number | null }) => void;
   update: (id: string, patch: BacklogPatch) => void;

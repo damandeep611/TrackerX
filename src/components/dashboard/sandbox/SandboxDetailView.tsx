@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSandboxLogs, useSandboxOverview, useSetSandboxIcon } from "@/hooks/useSandbox";
+import { IconBadge } from "@/components/ui/icon-badge";
 import { isItemIconKey } from "@/lib/item-icons";
 import { buildMarkers } from "@/lib/milestones";
 import type { SandboxOverview } from "@/types/sandbox";
@@ -27,7 +28,7 @@ import { MonthHoursCard } from "./MonthHoursCard";
 import { QuickLogPanel } from "./QuickLog";
 import { DeleteSandboxDialog } from "./SandboxDialogs";
 import { SandboxProgressCard } from "./SandboxProgressCard";
-import { RecentSessions, SessionHistory } from "./SessionList";
+import { DaySessions, SessionHistory } from "./SessionList";
 
 type SandboxTab = "overview" | "history";
 
@@ -74,6 +75,9 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
   const logs = logsQuery.data ?? [];
 
   const durationRef = useRef<HTMLInputElement>(null);
+  // The calendar's picked day; until one is picked, the latest day with a session.
+  const [picked, setPicked] = useState<string | null>(null);
+  const selectedDay = picked ?? logs[0]?.date ?? null;
 
   // The tab lives in the URL (?tab=history), changed through replaceState like the tracker.
   const tab: SandboxTab = useSearchParams().get("tab") === "history" ? "history" : "overview";
@@ -100,14 +104,6 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
   }, []);
 
   const markers = buildMarkers(sandbox.targetHours, insights.totalMinutes, milestones);
-  const currentMonth = insights.today.slice(0, 7);
-  const monthMinutes = logs
-    .filter((l) => l.date.startsWith(currentMonth))
-    .reduce((sum, l) => sum + l.minutes, 0);
-  const monthLabel = new Date(`${currentMonth}-01T00:00:00Z`).toLocaleDateString("en-GB", {
-    month: "long",
-    timeZone: "UTC",
-  });
 
   const sessions = (list: ReactNode) =>
     logsQuery.isError ? (
@@ -132,7 +128,12 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
                 Sandboxes
               </Link>
             }
-            title={sandbox.name}
+            title={
+              <span className="flex min-w-0 items-center gap-3">
+                <IconBadge icon={sandbox.icon} hints={[sandbox.name]} size="lg" className="size-10" />
+                <span className="truncate">{sandbox.name}</span>
+              </span>
+            }
             actions={
               <div className="flex items-center gap-2">
                 <TabsList aria-label="Sandbox views">
@@ -149,29 +150,40 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
             }
           />
 
-          <TabsContent value="overview">
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
+          <TabsContent value="overview" className="grid gap-4">
+            {logsQuery.isPending ? (
+              <Skeleton className="h-64 rounded-2xl" />
+            ) : (
+              <SandboxProgressCard
+                sandboxId={sandbox.id}
+                targetHours={sandbox.targetHours}
+                insights={insights}
+                markers={markers}
+                logs={logs}
+              />
+            )}
+
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              <MonthHoursCard
+                logs={logs}
+                today={insights.today}
+                createdAt={sandbox.createdAt}
+                markers={markers}
+                selected={selectedDay}
+                onSelect={setPicked}
+              />
+
               <div className="grid min-w-0 gap-4">
-                <SandboxProgressCard
-                  sandboxId={sandbox.id}
-                  targetHours={sandbox.targetHours}
-                  insights={insights}
-                  markers={markers}
-                  sessionCount={logs.length}
-                  monthMinutes={monthMinutes}
-                  monthLabel={monthLabel}
-                />
                 {sessions(
-                  <RecentSessions
+                  <DaySessions
                     sandboxId={sandbox.id}
                     logs={logs}
+                    date={selectedDay}
                     today={insights.today}
                     onSeeAll={() => setTab("history")}
                   />
                 )}
-              </div>
 
-              <div className="grid gap-4">
                 <Card>
                   <CardHeader>
                     <CardTitle>
@@ -192,13 +204,6 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
                     )}
                   </Well>
                 </Card>
-
-                <MonthHoursCard
-                  logs={logs}
-                  today={insights.today}
-                  createdAt={sandbox.createdAt}
-                  markers={markers}
-                />
               </div>
             </div>
           </TabsContent>

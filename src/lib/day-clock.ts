@@ -56,7 +56,7 @@ function packAround(taken: Interval[], from: number, minutes: number): Interval[
  * - Anything outside the window is marked `over`.
  */
 export function buildClockSegments(
-  tasks: TrackerTask[],
+  tasks: ReadonlyArray<Pick<TrackerTask, "logs" | "actualMinutes" | "done" | "estimateMinutes">>,
   start: number,
   available: number | null,
   { dayDate, nowMinute }: { dayDate: string; nowMinute: number | null }

@@ -15,7 +15,7 @@ import { TagPicker } from "./TagPicker";
  * Inline quick-add: type a title + Enter. Details (notes, tags, start as
  * "Doing") are optional and stay open between adds. Press N anywhere to focus.
  */
-export function QuickAddTask({ skillId }: { skillId: string }) {
+export function QuickAddTask({ skillId, className }: { skillId: string; className?: string }) {
   const addTask = useAddTask(skillId);
   const { data: tagSuggestions } = useTagSuggestions(skillId);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -55,7 +55,10 @@ export function QuickAddTask({ skillId }: { skillId: string }) {
   return (
     <form
       onSubmit={submit}
-      className="rounded-xl border border-border bg-card shadow-panel transition-colors focus-within:border-border-strong"
+      className={cn(
+        "rounded-xl border border-border bg-card shadow-panel transition-colors focus-within:border-border-strong",
+        className
+      )}
     >
       <div className="flex items-center gap-2 px-3">
         <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />

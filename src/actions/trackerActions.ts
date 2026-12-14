@@ -307,16 +307,19 @@ export async function getTrackerHistory(): Promise<TrackerDaySummary[]> {
     .orderBy(asc(trackerDays.date));
   if (days.length === 0) return [];
 
-  const tasks = await db
-    .select({ dayId: trackerTasks.dayId, ...taskCols })
-    .from(trackerTasks)
-    .where(inArray(trackerTasks.dayId, days.map((d) => d.id)));
+  const tasks = await withLogs(
+    await db
+      .select({ dayId: trackerTasks.dayId, ...taskCols })
+      .from(trackerTasks)
+      .where(inArray(trackerTasks.dayId, days.map((d) => d.id)))
+      .orderBy(asc(trackerTasks.position))
+  );
 
   const byDay = new Map<string, TrackerTask[]>();
   for (const { dayId, ...t } of tasks) {
     const list = byDay.get(dayId) ?? [];
-    // Summaries only use the totals, so logs aren't loaded here.
-    list.push({ ...t, logs: [] });
+    // Logs come along so History can draw when the time was logged.
+    list.push(t);
     byDay.set(dayId, list);
   }
   return days.map((d) =>

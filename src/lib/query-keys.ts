@@ -11,6 +11,7 @@ export const queryKeys = {
     detail: (skillId: string) => [...queryKeys.skills.all, "detail", skillId] as const,
     tasks: (skillId: string) => [...queryKeys.skills.detail(skillId), "tasks"] as const,
     insights: (skillId: string) => [...queryKeys.skills.detail(skillId), "insights"] as const,
+    sessions: (skillId: string) => [...queryKeys.skills.detail(skillId), "sessions"] as const,
     tagSuggestions: (skillId: string) => [...queryKeys.skills.detail(skillId), "tagSuggestions"] as const,
   },
   dashboard: {

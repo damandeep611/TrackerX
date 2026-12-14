@@ -20,8 +20,6 @@ import { formatDuration } from "@/lib/duration";
 import { daysBetween, formatDay, formatHours } from "@/lib/insights";
 import type { SandboxLog } from "@/types/sandbox";
 
-/** Sessions shown on the Overview tab; the rest are on History. */
-export const RECENT_SESSIONS = 5;
 /** Months shown on History at first, and added per "Show older". */
 const MONTHS_PER_STEP = 3;
 /** Matches LOG_LIMIT in sandboxActions. */
@@ -120,19 +118,24 @@ function DayList({
   days,
   today,
   onDelete,
+  hideHeading = false,
 }: {
   days: DayGroup[];
   today: string;
   onDelete: (log: SandboxLog) => void;
+  /** One day under a card title that already names it. */
+  hideHeading?: boolean;
 }) {
   return (
     <div className="divide-y divide-border/60">
       {days.map((d) => (
         <section key={d.date} aria-label={dayLabel(d.date, today)} className="py-1.5 first:pt-0 last:pb-0">
-          <h3 className="flex items-center justify-between px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
-            {dayLabel(d.date, today)}
-            <span className="tabular font-normal">{formatHours(d.minutes)}</span>
-          </h3>
+          {!hideHeading && (
+            <h3 className="flex items-center justify-between px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
+              {dayLabel(d.date, today)}
+              <span className="tabular font-normal">{formatHours(d.minutes)}</span>
+            </h3>
+          )}
           <ul>
             {d.logs.map((log) => (
               <li
@@ -164,21 +167,24 @@ function DayList({
   );
 }
 
-/** Overview tab: the last few sessions, with a link to the full History tab. */
-export function RecentSessions({
+/** Overview tab: the sessions of the day picked on the calendar, with a link to History. */
+export function DaySessions({
   sandboxId,
   logs,
+  date,
   today,
   onSeeAll,
 }: {
   sandboxId: string;
   logs: SandboxLog[];
+  /** The picked day; null before anything is logged. */
+  date: string | null;
   today: string;
   onSeeAll: () => void;
 }) {
   const { ask, dialog } = useDeleteSession(sandboxId, today);
 
-  if (logs.length === 0) {
+  if (logs.length === 0 || !date) {
     return (
       <EmptyState
         compact
@@ -189,24 +195,36 @@ export function RecentSessions({
     );
   }
 
-  const recent = logs.slice(0, RECENT_SESSIONS);
+  const day = logs.filter((l) => l.date === date);
+  const minutes = day.reduce((s, l) => s + l.minutes, 0);
+  const title = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
 
   return (
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Recent sessions</CardTitle>
-          {logs.length > RECENT_SESSIONS && (
-            <CardAction>
-              <Button variant="ghost" size="sm" onClick={onSeeAll} className="text-brand hover:text-brand">
-                See all <span className="tabular">{logs.length}</span>
-                <ArrowRight />
-              </Button>
-            </CardAction>
-          )}
+          <CardTitle>
+            {title}
+            {minutes > 0 && <span className="tabular font-normal text-muted-foreground">{formatHours(minutes)}</span>}
+          </CardTitle>
+          <CardAction>
+            <Button variant="ghost" size="sm" onClick={onSeeAll} className="text-brand hover:text-brand">
+              All sessions <span className="tabular">{logs.length}</span>
+              <ArrowRight />
+            </Button>
+          </CardAction>
         </CardHeader>
         <Well className="p-1.5">
-          <DayList days={groupByDay(recent)} today={today} onDelete={ask} />
+          {day.length === 0 ? (
+            <p className="px-2.5 py-3 text-sm text-muted-foreground">Nothing logged on this day.</p>
+          ) : (
+            <DayList days={[{ date, logs: day, minutes }]} today={today} onDelete={ask} hideHeading />
+          )}
         </Well>
       </Card>
       {dialog}

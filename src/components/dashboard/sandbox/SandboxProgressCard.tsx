@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Card, Well } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -12,268 +12,164 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { MetricValue } from "@/components/ui/metric";
 import { useSetMilestone } from "@/hooks/useSandbox";
+import { formatDuration } from "@/lib/duration";
 import { etaAtPace, formatDay, formatHours, weeklyPace, type SkillInsights } from "@/lib/insights";
 import type { Marker } from "@/lib/milestones";
 import { cn } from "@/lib/utils";
+import type { SandboxLog } from "@/types/sandbox";
 
 type SandboxProgressCardProps = {
   sandboxId: string;
   targetHours: number;
   insights: SkillInsights;
   markers: Marker[];
-  sessionCount: number;
-  monthMinutes: number;
-  monthLabel: string;
+  /** Newest first (as loaded); may stop short of the oldest sessions. */
+  logs: SandboxLog[];
 };
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
+/** Most hour labels under the ruler (0h and the target always show). */
+const MAX_SCALE_LABELS = 6;
 
-export function SandboxProgressCard({
-  sandboxId,
-  targetHours,
-  insights,
-  markers,
-  sessionCount,
-  monthMinutes,
-  monthLabel,
-}: SandboxProgressCardProps) {
+/**
+ * Overview of a sandbox: four stat tiles, then the ruler: the target split into
+ * its milestone stretches (named above, hours below), every session drawn as a
+ * mark as wide as the time it added, and a line at the total. Stretch names
+ * are buttons that rename the milestone.
+ */
+export function SandboxProgressCard({ sandboxId, targetHours, insights, markers, logs }: SandboxProgressCardProps) {
   const [editing, setEditing] = useState<Marker | null>(null);
 
   const totalMinutes = insights.totalMinutes;
-  const totalHoursRounded = round1(totalMinutes / 60);
-  const streakDays = insights.streak.current;
-
   const nextMarker = markers.find((m) => m.next);
   const targetReached = totalMinutes >= targetHours * 60 || !nextMarker;
   const remaining = nextMarker ? Math.max(0, nextMarker.hourMark * 60 - totalMinutes) : 0;
-  const etaDate = nextMarker ? etaAtPace(insights.today, remaining, weeklyPace(insights)) : null;
+  const pace = weeklyPace(insights);
+  const etaDate = nextMarker ? etaAtPace(insights.today, remaining, pace) : null;
   const when = etaDate ? formatDay(etaDate, insights.today) : null;
+  const perSession = logs.length > 0 ? logs.reduce((s, l) => s + l.minutes, 0) / logs.length : 0;
+
+  const stats: Array<{ label: string; value: string; sub: string; accent?: boolean }> = [
+    { label: "Total", value: formatHours(totalMinutes), sub: `of ${targetHours}h` },
+    {
+      label: "This week",
+      value: formatDuration(insights.last7.minutes),
+      sub: pace > 0 ? `${formatDuration(Math.round(pace))} a week lately` : "no recent pace yet",
+    },
+    {
+      label: "Per session",
+      value: logs.length > 0 ? formatDuration(Math.round(perSession)) : "—",
+      sub: `${logs.length} session${logs.length === 1 ? "" : "s"}`,
+    },
+    targetReached
+      ? { label: "Target", value: "Reached", sub: `${formatHours(totalMinutes)} logged`, accent: true }
+      : {
+          label: "Next marker",
+          value: formatDuration(remaining),
+          sub: `${nextMarker.label ?? `${nextMarker.hourMark}h marker`}${when ? `, around ${when}` : ""}`,
+          accent: true,
+        },
+  ];
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>Progress</CardTitle>
-      </CardHeader>
-
       <Well className="p-4 sm:p-5">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3.5">
-            <MetricValue
-              value={totalHoursRounded}
-              decimals={1}
-              unit="h"
-              size="xl"
-              className="[&>span:first-child]:text-4xl sm:[&>span:first-child]:text-5xl"
-            />
-            <div className="flex flex-col items-start gap-0.5">
-              <span className="tabular rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
-                ↑ {formatHours(monthMinutes)}
-              </span>
-              <span className="text-xs text-muted-foreground">logged in {monthLabel}</span>
-            </div>
-          </div>
-
-          <dl className="flex gap-7">
-            <div>
-              <dt className="text-xs text-muted-foreground">This week</dt>
-              <dd className="tabular mt-0.5 text-base text-foreground">
-                {formatHours(insights.last7.minutes)}
+        <dl className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+          {stats.map((s) => (
+            <div key={s.label} className="min-w-0 rounded-xl bg-surface-3/60 px-3 py-2.5">
+              <dt className="text-xs text-muted-foreground">{s.label}</dt>
+              <dd className={cn("tabular mt-1 text-xl", s.accent ? "text-brand" : "text-foreground")}>{s.value}</dd>
+              <dd className="mt-0.5 truncate text-xs text-muted-foreground" title={s.sub}>
+                {s.sub}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Streak</dt>
-              <dd className="tabular mt-0.5 text-base text-foreground">
-                {streakDays} {streakDays === 1 ? "day" : "days"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs text-muted-foreground">Sessions</dt>
-              <dd className="tabular mt-0.5 text-base text-foreground">{sessionCount}</dd>
-            </div>
-          </dl>
-        </div>
+          ))}
+        </dl>
 
-        <ProgressTrack
+        <SessionRuler
           targetHours={targetHours}
           totalMinutes={totalMinutes}
           markers={markers}
+          logs={logs}
           onSelectMarker={setEditing}
         />
-
-        <div className="mt-3.5 rounded-full border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-          {targetReached ? (
-            <>Target reached · {formatHours(totalMinutes)} logged</>
-          ) : (
-            <>
-              Next:{" "}
-              <span className="text-foreground">
-                {nextMarker.label ?? `${nextMarker.hourMark}h marker`}
-              </span>{" "}
-              at {nextMarker.hourMark}h ·{" "}
-              <span className="tabular text-foreground">{formatHours(remaining)}</span> to go
-              {when ? `, about ${when} at your pace` : ""}
-            </>
-          )}
-        </div>
       </Well>
 
-      {editing && (
-        <RenameMilestoneDialog
-          sandboxId={sandboxId}
-          marker={editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {editing && <RenameMilestoneDialog sandboxId={sandboxId} marker={editing} onClose={() => setEditing(null)} />}
     </Card>
   );
 }
 
-function ProgressTrack({
+function SessionRuler({
   targetHours,
   totalMinutes,
   markers,
+  logs,
   onSelectMarker,
 }: {
   targetHours: number;
   totalMinutes: number;
   markers: Marker[];
+  logs: SandboxLog[];
   onSelectMarker: (m: Marker) => void;
 }) {
-  const pct = (h: number) => Math.min(100, Math.max(0, (h / targetHours) * 100));
-  const done = totalMinutes / 60;
-  const donePct = pct(done);
+  const targetMin = targetHours * 60;
+  const pct = (min: number) => Math.min(100, Math.max(0, (min / targetMin) * 100));
 
-  const step = targetHours / 40;
-  const ticks: number[] = [];
-  if (step > 0) {
-    for (let h = done + step; h < targetHours; h += step) {
-      if (!markers.some((m) => Math.abs(h - m.hourMark) < step / 2)) {
-        ticks.push(h);
-      }
-    }
+  // Stretches between markers; the last marker is the target.
+  const stops = markers.filter((m) => m.hourMark <= targetHours);
+  const bands = stops.map((m, i) => ({
+    marker: m,
+    from: (i === 0 ? 0 : stops[i - 1].hourMark) * 60,
+    to: m.hourMark * 60,
+  }));
+  const current = bands.findIndex((b) => totalMinutes < b.to);
+
+  // Sessions oldest first, laid end to end. Time from sessions not loaded goes first, as one block.
+  const ordered = [...logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const loaded = ordered.reduce((s, l) => s + l.minutes, 0);
+  const earlier = Math.max(0, totalMinutes - loaded);
+  const marks: Array<{ id: string; from: number; to: number }> = [];
+  for (const l of ordered) {
+    const from = marks.at(-1)?.to ?? earlier;
+    marks.push({ id: l.id, from, to: from + l.minutes });
   }
+  const bandStart = current >= 0 ? bands[current].from : targetMin;
+  const inBand = (b: (typeof bands)[number]) => marks.filter((m) => m.from >= b.from && m.from < b.to).length;
 
-  const reachedMarkers = markers.filter((m) => m.hourMark <= done && m.hourMark < targetHours);
-  const unreachedMarkers = markers.filter((m) => m.hourMark > done);
-  const labelMarkers = markers.filter((m) => m.hourMark < targetHours);
+  // Hour labels: every marker, thinned out to MAX_SCALE_LABELS.
+  const every = Math.ceil(stops.length / (MAX_SCALE_LABELS - 1));
+  const scale = [0, ...stops.filter((_, i) => (i + 1) % every === 0 || i === stops.length - 1).map((m) => m.hourMark)];
+
+  const prev = current > 0 ? bands[current - 1] : null;
+  const prevName = prev ? (prev.marker.label ?? `the ${prev.marker.hourMark}h marker`) : null;
+  const caption =
+    current < 0
+      ? `Each mark is a session, as wide as the time it added. ${logs.length} sessions got you to ${targetHours}h.`
+      : `Each mark is a session, as wide as the time it added.${
+          prevName ? ` The stretch to ${prevName} took ${inBand(prev!)} sessions;` : ""
+        } ${prevName ? "this" : "This"} one has ${inBand(bands[current])} so far.`;
 
   return (
-    <div className="relative mx-1 h-[92px]">
-      <span className="tabular absolute top-0 right-0 text-xs text-muted-foreground">
-        {targetHours}h
-      </span>
-
-      <div
-        role="img"
-        aria-label={`${formatHours(totalMinutes)} of ${targetHours}h`}
-        className="absolute inset-x-0 top-[22px] h-10"
-      >
-        {done > 0 && (
-          <div
-            className="absolute inset-y-0 left-0 rounded-[10px] shadow-[inset_0_1px_0_rgb(255_255_255/0.18)]"
-            style={{
-              width: `calc(${donePct}% - 6px)`,
-              background:
-                "linear-gradient(90deg, color-mix(in oklch, var(--brand) 82%, black), var(--brand) 70%, color-mix(in oklch, var(--brand) 80%, white))",
-            }}
-          >
-            {donePct >= 12 && (
-              <span className="tabular absolute top-1/2 right-2 -translate-y-1/2 rounded-md bg-white/15 px-1.5 text-xs text-white">
-                {Math.round(donePct)}%
-              </span>
-            )}
-            {done > 0 &&
-              reachedMarkers.map((m) => (
-                <span
-                  key={m.hourMark}
-                  className="absolute top-2 bottom-2 w-0.5 rounded bg-white/35"
-                  style={{ left: `${(m.hourMark / done) * 100}%` }}
-                />
-              ))}
-          </div>
-        )}
-
-        <div
-          aria-hidden
-          className="absolute -top-[14px] bottom-0 -ml-[1.5px] w-[3px] rounded bg-brand"
-          style={{ left: `${donePct}%` }}
-        >
-          <span className="absolute -top-[5px] left-1/2 size-[11px] -translate-x-1/2 rounded-full bg-brand ring-[3px] ring-surface-2" />
-        </div>
-
-        {ticks.map((h, i) => (
-          <span
-            key={i}
-            aria-hidden
-            className="absolute top-1.5 bottom-1.5 -ml-[1.5px] w-[3px] rounded-sm bg-border-strong"
-            style={{ left: `${pct(h)}%` }}
-          />
-        ))}
-
-        {unreachedMarkers.map((m) => {
-          const isTarget = m.hourMark === targetHours;
-          return (
-            <span
-              key={m.hourMark}
-              aria-hidden
-              className={cn(
-                "absolute -ml-[1.5px] w-[3px] rounded-sm",
-                isTarget ? "-top-[22px] bottom-0" : "-top-1 -bottom-1",
-                m.next ? "bg-warning" : "bg-subtle-foreground"
-              )}
-              style={{ left: `${pct(m.hourMark)}%` }}
-            />
-          );
-        })}
-      </div>
-
-      <div className="absolute inset-x-0 top-[72px]">
-        {labelMarkers.map((m, i) => {
-          const pos = pct(m.hourMark);
-          const alignClass =
-            i === 0 ? "translate-x-0" : pos > 90 ? "-translate-x-full" : "-translate-x-1/2";
+    <div className="mt-6">
+      <div className="relative h-5">
+        {bands.map((b, i) => {
+          const m = b.marker;
+          const isCurrent = i === current;
           return (
             <button
               key={m.hourMark}
               type="button"
               onClick={() => onSelectMarker(m)}
-              title={m.reached && m.label ? m.label : undefined}
               aria-label={m.label ? `${m.hourMark}h milestone: ${m.label}` : `Name the ${m.hourMark}h milestone`}
-              style={{ left: `${pos}%` }}
-              className={cn(
-                "group absolute top-0 rounded-sm text-xs whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-                alignClass
-              )}
+              title={m.label ?? undefined}
+              className="group absolute top-0 truncate rounded-sm px-1 text-center text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+              style={{ left: `${pct(b.from)}%`, width: `${pct(b.to) - pct(b.from)}%` }}
             >
-              <span
-                className={cn(
-                  "tabular",
-                  m.next
-                    ? "text-warning"
-                    : m.reached
-                      ? "text-muted-foreground"
-                      : "text-subtle-foreground"
-                )}
-              >
-                {m.hourMark}h
-              </span>
-              {m.reached ? (
-                // Reached: hour + check only (name on hover) so neighbours don't collide.
-                <span className="ml-1 hidden text-subtle-foreground sm:inline">✓</span>
-              ) : m.label ? (
-                <span
-                  className={cn(
-                    "ml-1 hidden sm:inline",
-                    m.next ? "text-foreground" : "text-muted-foreground"
-                  )}
-                >
-                  {m.label}
-                </span>
+              {m.label ? (
+                <span className={isCurrent ? "text-foreground" : "text-muted-foreground"}>{m.label}</span>
               ) : (
-                // Unnamed: "+ name" only on hover/focus, so it doesn't crowd its neighbours.
-                <span className="ml-1 hidden text-subtle-foreground group-hover:text-foreground sm:group-hover:inline sm:group-focus-visible:inline">
+                <span className="text-subtle-foreground opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
                   + name
                 </span>
               )}
@@ -281,6 +177,68 @@ function ProgressTrack({
           );
         })}
       </div>
+
+      <div
+        role="img"
+        aria-label={`${formatHours(totalMinutes)} of ${targetHours}h in ${logs.length} sessions`}
+        className="relative mt-1.5 h-10 rounded-lg bg-surface-3/50"
+      >
+        {bands.map((b, i) => (
+          <span
+            key={b.to}
+            aria-hidden
+            className={cn(
+              "absolute inset-y-0 border-r border-border last:border-r-0",
+              i === current && "bg-brand/[0.07]"
+            )}
+            style={{ left: `${pct(b.from)}%`, width: `${pct(b.to) - pct(b.from)}%` }}
+          />
+        ))}
+        {earlier > 0 && (
+          <span
+            aria-hidden
+            className="absolute inset-y-3 rounded-[2px] bg-brand/40"
+            style={{ left: 0, width: `${pct(earlier)}%` }}
+          />
+        )}
+        {marks.map((m, i) => (
+          <span
+            key={m.id}
+            aria-hidden
+            className={cn(
+              "absolute rounded-[2px]",
+              i % 2 ? "inset-y-3" : "inset-y-2.5",
+              m.from >= bandStart ? "bg-brand" : "bg-brand/50"
+            )}
+            // A hairline gap between sessions, so neighbours stay apart.
+            style={{ left: `${pct(m.from)}%`, width: `max(2px, calc(${pct(m.to) - pct(m.from)}% - 1px))` }}
+          />
+        ))}
+        {totalMinutes > 0 && totalMinutes < targetMin && (
+          <span
+            aria-hidden
+            className="absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
+            style={{ left: `${pct(totalMinutes)}%` }}
+          />
+        )}
+      </div>
+
+      <div className="tabular relative mt-1.5 h-4 text-[11px] text-subtle-foreground" aria-hidden>
+        {scale.map((h, i) => (
+          <span
+            key={h}
+            className="absolute"
+            style={{
+              left: `${pct(h * 60)}%`,
+              transform: i === 0 ? undefined : i === scale.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
+            }}
+          >
+            {h}h
+          </span>
+        ))}
+      </div>
+
+      <p className="mt-3 text-[13px] text-muted-foreground">{caption}</p>
     </div>
   );
 }

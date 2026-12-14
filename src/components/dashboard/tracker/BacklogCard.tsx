@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Archive, ArrowUp, ChevronDown, CornerDownLeft, Plus, X } from "lucide-react";
+import { ArrowUp, CornerDownLeft, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { CardFooter, Well } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDuration } from "@/lib/duration";
 import { listItem } from "@/lib/motion";
@@ -13,16 +13,14 @@ import { cn } from "@/lib/utils";
 import { MAX_TRACKER_TITLE_LENGTH, type BacklogItem, type TrackerBacklogActions } from "@/types/tracker";
 import { DurationField, InlineText } from "./fields";
 
-const STORAGE_KEY = "clockeden.backlogOpen";
 /** From this age on, the chip turns amber: it has waited a while. */
-const OLD_DAYS = 7;
+export const BACKLOG_OLD_DAYS = 7;
 
 /**
- * Tasks with no day yet, under Done on every day. Tick a few and add them to
- * the open day (or its Tomorrow list); each shows how long it has waited.
- * Collapsed to its count by default; the choice is remembered.
+ * Tasks with no day yet (the Backlog tab on every day). Tick a few and add them
+ * to the open day (or its Tomorrow list); each shows how long it has waited.
  */
-export function BacklogCard({
+export function BacklogPanel({
   items,
   today,
   dayLabel,
@@ -46,34 +44,11 @@ export function BacklogCard({
   readOnly?: boolean;
   actions: TrackerBacklogActions;
 }) {
-  const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    const id = setTimeout(() => {
-      try {
-        if (window.localStorage.getItem(STORAGE_KEY) === "1") setOpen(true);
-      } catch {
-        // Storage may be blocked.
-      }
-    }, 0);
-    return () => clearTimeout(id);
-  }, []);
-
-  const toggleOpen = () => {
-    const next = !open;
-    setOpen(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
-    } catch {
-      // Storage may be blocked.
-    }
-  };
 
   // Only ids still in the list count (an item can leave through Undo or another tab).
   const picked = items.filter((i) => selected.has(i.id));
   const pickedMinutes = picked.reduce((s, i) => s + (i.estimateMinutes ?? 0), 0);
-  const totalMinutes = items.reduce((s, i) => s + (i.estimateMinutes ?? 0), 0);
   const toggle = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -91,31 +66,7 @@ export function BacklogCard({
   const next = nextDayLabel === "Tomorrow" ? "tomorrow" : nextDayLabel;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <button
-            type="button"
-            onClick={toggleOpen}
-            aria-expanded={open}
-            className="-m-1 flex items-center gap-2 rounded-md p-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            <Archive />
-            Backlog
-            <span className="tabular text-xs font-normal text-muted-foreground">{items.length}</span>
-            <ChevronDown
-              className={cn("size-3.5 text-subtle-foreground transition-transform duration-200", !open && "-rotate-90")}
-              aria-hidden
-            />
-          </button>
-        </CardTitle>
-        {totalMinutes > 0 && (
-          <CardAction className="tabular text-xs text-muted-foreground">{formatDuration(totalMinutes)} estimated</CardAction>
-        )}
-      </CardHeader>
-
-      {open && (
-        <>
+    <>
           <Well className="px-2 py-1.5">
             <ol>
               <AnimatePresence initial={false}>
@@ -159,7 +110,7 @@ export function BacklogCard({
                           title={age === 0 ? "Added today" : `In the backlog for ${age} day${age === 1 ? "" : "s"}`}
                           className={cn(
                             "tabular mt-0.5 shrink-0 rounded-full px-1.5 py-px text-[11px]",
-                            age >= OLD_DAYS ? "bg-warning-soft text-warning" : "bg-surface-3 text-muted-foreground"
+                            age >= BACKLOG_OLD_DAYS ? "bg-warning-soft text-warning" : "bg-surface-3 text-muted-foreground"
                           )}
                         >
                           {age === 0 ? "new" : `${age}d`}
@@ -223,9 +174,7 @@ export function BacklogCard({
               </Button>
             </CardFooter>
           )}
-        </>
-      )}
-    </Card>
+    </>
   );
 }
 

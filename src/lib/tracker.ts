@@ -117,6 +117,13 @@ export function summarizeDay(day: TrackerDay): TrackerDaySummary {
     carriedOut,
     learned: day.learned,
     titles: day.tasks.slice(0, 4).map((t) => t.title),
+    tasks: day.tasks.map(({ title, estimateMinutes, actualMinutes, done, logs }) => ({
+      title,
+      estimateMinutes,
+      actualMinutes,
+      done,
+      logs,
+    })),
   };
 }
 

@@ -99,6 +99,7 @@ export function TaskTable({
   fitMarker,
   footer,
   logRoom = null,
+  bare = false,
 }: {
   tasks: TrackerTask[];
   readOnly?: boolean;
@@ -125,6 +126,8 @@ export function TaskTable({
   footer?: ReactNode;
   /** Minutes the day can still take (`dayLogRoom`), for the done panel; null = not known. */
   logRoom?: number | null;
+  /** Inside another card (the Today tabs): no card, no header, never collapsed. */
+  bare?: boolean;
 }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const done = tasks.filter((t) => t.done).length;
@@ -220,36 +223,7 @@ export function TaskTable({
   );
   const isEmpty = tasks.length === 0 && !current;
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <ListChecks />
-          {title}
-        </CardTitle>
-        {(rightContent || collapsible) && (
-          <CardAction>
-            {collapsible ? (
-              <button
-                type="button"
-                aria-expanded={!collapsed}
-                onClick={() => setCollapsed((c) => !c)}
-                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                {rightContent}
-                <ChevronDown
-                  className={cn("size-3.5 transition-transform", collapsed && "-rotate-90")}
-                  aria-hidden
-                />
-              </button>
-            ) : (
-              rightContent
-            )}
-          </CardAction>
-        )}
-      </CardHeader>
-
-      {!collapsed && (
+  const content = (
         <>
           <Well className="p-1.5 sm:p-2">
             {!isEmpty && (
@@ -299,7 +273,47 @@ export function TaskTable({
             </p>
           )}
         </>
-      )}
+  );
+
+  if (bare) {
+    return (
+      <>
+        {content}
+        {footer}
+      </>
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <ListChecks />
+          {title}
+        </CardTitle>
+        {(rightContent || collapsible) && (
+          <CardAction>
+            {collapsible ? (
+              <button
+                type="button"
+                aria-expanded={!collapsed}
+                onClick={() => setCollapsed((c) => !c)}
+                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                {rightContent}
+                <ChevronDown
+                  className={cn("size-3.5 transition-transform", collapsed && "-rotate-90")}
+                  aria-hidden
+                />
+              </button>
+            ) : (
+              rightContent
+            )}
+          </CardAction>
+        )}
+      </CardHeader>
+
+      {!collapsed && content}
       {footer}
     </Card>
   );

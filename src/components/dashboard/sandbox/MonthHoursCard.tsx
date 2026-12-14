@@ -14,6 +14,9 @@ type MonthHoursCardProps = {
   today: string;
   createdAt: string;
   markers: Marker[];
+  /** The day whose sessions are shown next to the calendar. */
+  selected: string | null;
+  onSelect: (date: string) => void;
 };
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -33,7 +36,7 @@ function formatTooltipDate(dateKey: string): string {
   });
 }
 
-export function MonthHoursCard({ logs, today, createdAt, markers }: MonthHoursCardProps) {
+export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSelect }: MonthHoursCardProps) {
   const minMonth = createdAt.slice(0, 7);
   const maxMonth = today.slice(0, 7);
   const [month, setMonth] = useState(maxMonth);
@@ -155,11 +158,17 @@ export function MonthHoursCard({ logs, today, createdAt, markers }: MonthHoursCa
               : formatTooltipDate(cell.dateKey);
 
             return (
-              <div
+              <button
                 key={cell.dateKey}
+                type="button"
                 title={tooltip}
+                aria-label={tooltip}
+                aria-pressed={cell.dateKey === selected}
+                disabled={!hasMinutes}
+                onClick={() => onSelect(cell.dateKey)}
                 className={cn(
-                  "relative flex h-11 flex-col justify-between rounded-lg p-1.5",
+                  "relative flex h-11 flex-col justify-between rounded-lg p-1.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default",
+                  hasMinutes && "transition-[filter] hover:brightness-110",
                   hasMinutes
                     ? fillPct > 50
                       ? "text-white"
@@ -167,7 +176,8 @@ export function MonthHoursCard({ logs, today, createdAt, markers }: MonthHoursCa
                     : cell.isFuture
                       ? "border border-border bg-transparent text-subtle-foreground"
                       : "border border-border bg-surface-3 text-muted-foreground",
-                  cell.isToday && "ring-[1.5px] ring-foreground"
+                  cell.isToday && "ring-[1.5px] ring-foreground",
+                  cell.dateKey === selected && "ring-2 ring-brand ring-offset-2 ring-offset-surface-2"
                 )}
                 style={
                   hasMinutes
@@ -187,7 +197,7 @@ export function MonthHoursCard({ logs, today, createdAt, markers }: MonthHoursCa
                 ) : !cell.isFuture ? (
                   <span className="self-end text-[11px] leading-none text-subtle-foreground">·</span>
                 ) : null}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -195,7 +205,7 @@ export function MonthHoursCard({ logs, today, createdAt, markers }: MonthHoursCa
 
       <CardFooter>
         <span>
-          {loggedDays} {loggedDays === 1 ? "day" : "days"} logged · hours in each day
+          {loggedDays} {loggedDays === 1 ? "day" : "days"} logged · pick a day to see its sessions
         </span>
         {hasMilestoneThisMonth && (
           <span className="inline-flex items-center gap-1.5">

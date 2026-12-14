@@ -21,6 +21,7 @@ export function ClosedDayCard({
   disabled,
   onReopen,
   onReview,
+  bare = false,
 }: {
   day: TrackerDay;
   nextDayLabel: string;
@@ -30,6 +31,8 @@ export function ClosedDayCard({
   onReopen: () => void;
   /** Opens the End of day sheet (one thing learned, tomorrow's list). */
   onReview: () => void;
+  /** Inside the Today tabs card: no card of its own. */
+  bare?: boolean;
 }) {
   const open = day.tasks.filter((t) => !t.done);
   const moved = open.filter((t) => t.carry).length;
@@ -47,9 +50,8 @@ export function ClosedDayCard({
     .filter(Boolean)
     .join(" · ");
 
-  return (
-    <motion.div variants={fadeIn} initial="hidden" animate="show">
-      <Card>
+  const content = (
+    <>
         <Well className="flex flex-wrap items-center gap-3.5 px-4 py-3.5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-3 text-chart-2">
             <Moon className="size-4" aria-hidden />
@@ -78,7 +80,12 @@ export function ClosedDayCard({
             <span className="text-muted-foreground">{stayed.map((t) => t.title).join(" · ")}</span>
           </p>
         )}
-      </Card>
+    </>
+  );
+
+  return (
+    <motion.div variants={fadeIn} initial="hidden" animate="show" className={bare ? "flex flex-col gap-3" : undefined}>
+      {bare ? content : <Card>{content}</Card>}
     </motion.div>
   );
 }

@@ -17,6 +17,22 @@ export interface SkillTask {
   minutes: number;
 }
 
+/** One time entry on the skill page's Sessions tab. */
+export interface SkillSession {
+  id: string;
+  minutes: number;
+  /** The user's local date, "YYYY-MM-DD". */
+  date: string;
+  taskTitle: string;
+}
+
+/** The latest sessions (up to 200) and the all-time count and minutes. */
+export interface SkillSessions {
+  sessions: SkillSession[];
+  count: number;
+  minutes: number;
+}
+
 export type NewSkillTask = {
   skillId: string;
   title: string;

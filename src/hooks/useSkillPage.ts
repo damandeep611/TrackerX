@@ -7,7 +7,7 @@ import {
   getSkillTasks,
   updateSkillTask,
 } from "@/actions/skillTaskAction";
-import { getSkillInsights, getTagSuggestions } from "@/actions/skillInsightsAction";
+import { getSkillInsights, getSkillSessions, getTagSuggestions } from "@/actions/skillInsightsAction";
 import { createTimeLog, deleteTimeLog } from "@/actions/timeLogAction";
 import { queryKeys } from "@/lib/query-keys";
 import { localDateKey } from "@/lib/duration";
@@ -32,6 +32,15 @@ export function useSkillInsights(skillId: string) {
   return useQuery({
     queryKey: queryKeys.skills.insights(skillId),
     queryFn: () => getSkillInsights(skillId),
+  });
+}
+
+/** The Sessions tab's time entries; loaded when the tab first opens. */
+export function useSkillSessions(skillId: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.skills.sessions(skillId),
+    queryFn: () => getSkillSessions(skillId),
+    enabled,
   });
 }
 
@@ -63,6 +72,7 @@ function useTaskCache(skillId: string) {
     /** Time changed: refresh this skill's insights, the dashboard and the skills list. */
     invalidateTime() {
       queryClient.invalidateQueries({ queryKey: queryKeys.skills.insights(skillId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.skills.sessions(skillId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.skills.list() });
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     },
@@ -130,6 +140,8 @@ export function useUpdateTask(skillId: string) {
       if (patch.tags) {
         cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tagSuggestions(skillId) });
       }
+      // The Sessions tab shows task titles.
+      if (patch.title) cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.sessions(skillId) });
     },
   });
 }

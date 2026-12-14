@@ -2,10 +2,8 @@
 
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CornerDownLeft, CornerDownRight, Plus, Sunrise, X } from "lucide-react";
+import { CornerDownLeft, CornerDownRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
-import { formatDuration } from "@/lib/duration";
 import { daysAgoLabel, formatShortDate } from "@/lib/tracker";
 import { listItem } from "@/lib/motion";
 import { MAX_TRACKER_TITLE_LENGTH, type TomorrowItem, type TrackerDayActions } from "@/types/tracker";
@@ -13,7 +11,7 @@ import { DurationField, InlineText } from "./fields";
 
 type TomorrowActions = Pick<TrackerDayActions, "addTomorrow" | "updateTomorrow" | "removeTomorrow">;
 
-/** Tomorrow's list: editable lines with an estimate, plus an add row. Used in the rail and in End of day. */
+/** Tomorrow's list: editable lines with an estimate, plus an add row. Used in the rail (`DayRailCard`) and in End of day. */
 export function TomorrowList({
   items,
   dayDate,
@@ -89,45 +87,6 @@ export function TomorrowList({
       {!readOnly && <AddTomorrowRow onAdd={actions.addTomorrow} empty={items.length === 0} />}
       {readOnly && items.length === 0 && <p className="text-[13px] text-subtle-foreground">Nothing planned.</p>}
     </>
-  );
-}
-
-/** Rail card: the next day's list, so it can be filled in during the day, not only at wrap-up. */
-export function TomorrowCard({
-  label,
-  dayDate,
-  items,
-  readOnly,
-  actions,
-}: {
-  /** "Tomorrow", or the next day's name when looking at a past day. */
-  label: string;
-  dayDate: string;
-  items: TomorrowItem[];
-  readOnly?: boolean;
-  actions: TomorrowActions;
-}) {
-  if (readOnly && items.length === 0) return null;
-  const minutes = items.reduce((a, t) => a + (t.estimateMinutes ?? 0), 0);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <Sunrise />
-          {label}
-        </CardTitle>
-        {items.length > 0 && (
-          <CardAction className="tabular text-xs text-muted-foreground">
-            {items.length}
-            {minutes > 0 ? ` · ${formatDuration(minutes)}` : ""}
-          </CardAction>
-        )}
-      </CardHeader>
-      <Well className="space-y-1 px-3 py-2.5">
-        <TomorrowList items={items} dayDate={dayDate} readOnly={readOnly} actions={actions} />
-      </Well>
-    </Card>
   );
 }
 

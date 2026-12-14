@@ -25,7 +25,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SegmentedProgress } from "@/components/ui/metric";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSkillInsights, useSkillTasks } from "@/hooks/useSkillPage";
 import { useDeleteSkillCard, useUpdateSkillAppearance } from "@/hooks/useSkills";
@@ -40,9 +39,9 @@ import {
   formatHours,
   type SkillInsights,
 } from "@/lib/insights";
-import { QuickAddTask } from "./QuickAddTask";
-import { SkillInsightsTab } from "./SkillInsightsTab";
-import { TaskList } from "./TaskList";
+import type { SkillTask } from "@/types/skillDashboardTypes";
+import { HoursSplit, TagsCard, WeeksCard } from "./SkillSideCards";
+import { SkillWorkTabs } from "./SkillWorkTabs";
 
 export type SkillMeta = {
   id: string;
@@ -55,7 +54,10 @@ export type SkillMeta = {
   icon: string | null;
 };
 
-/** Skill page: log work on tasks (Work) and see how it's going (Insights). */
+/**
+ * Skill page: progress (segmented bar + where the hours went), then the work card
+ * (Doing / To do / Done / Sessions tabs) beside the last 8 weeks and time by tag.
+ */
 export default function SkillPage({ skill }: { skill: SkillMeta }) {
   const tasksQuery = useSkillTasks(skill.id);
   const insightsQuery = useSkillInsights(skill.id);
@@ -86,46 +88,35 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
           actions={<SkillMenu skill={skill} />}
         />
 
-        {insights ? <ProgressCard skill={skill} insights={insights} /> : <Skeleton className="h-32 rounded-2xl" />}
+        {insights ? (
+          <ProgressCard skill={skill} insights={insights} tasks={tasks} />
+        ) : insightsQuery.isError ? (
+          <LoadError what="progress" onRetry={() => insightsQuery.refetch()} />
+        ) : (
+          <Skeleton className="h-32 rounded-2xl" />
+        )}
 
-        <Tabs defaultValue="work" className="gap-5">
-          <TabsList>
-            <TabsTrigger value="work">Work</TabsTrigger>
-            <TabsTrigger value="insights">Insights</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="work" className="space-y-5">
-            <QuickAddTask skillId={skill.id} />
-            {tasksQuery.isError ? (
-              <LoadError what="tasks" onRetry={() => tasksQuery.refetch()} />
-            ) : tasksQuery.isPending ? (
-              <Skeleton className="h-60 rounded-2xl" />
-            ) : (
-              <TaskList skillId={skill.id} tasks={tasks} />
-            )}
-          </TabsContent>
-
-          <TabsContent value="insights">
-            {insightsQuery.isError ? (
-              <LoadError what="insights" onRetry={() => insightsQuery.refetch()} />
-            ) : insights ? (
-              <SkillInsightsTab
-                insights={insights}
-                tasks={tasks}
-                targetHours={skill.targetHours}
-                color={skill.skillColor}
-              />
-            ) : (
-              <Skeleton className="h-80 rounded-2xl" />
-            )}
-          </TabsContent>
-        </Tabs>
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_18rem]">
+          <SkillWorkTabs
+            skillId={skill.id}
+            tasks={tasks}
+            tasksState={{
+              pending: tasksQuery.isPending,
+              error: tasksQuery.isError,
+              retry: () => tasksQuery.refetch(),
+            }}
+          />
+          <aside className="grid min-w-0 gap-4">
+            {insights ? <WeeksCard insights={insights} color={skill.skillColor} /> : <Skeleton className="h-40 rounded-2xl" />}
+            <TagsCard tasks={tasks} color={skill.skillColor} />
+          </aside>
+        </div>
       </PageShell>
     </TooltipProvider>
   );
 }
 
-function ProgressCard({ skill, insights }: { skill: SkillMeta; insights: SkillInsights }) {
+function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: SkillInsights; tasks: SkillTask[] }) {
   const total = splitHours(insights.totalMinutes);
   const pct = skill.targetHours > 0 ? (insights.totalMinutes / 60 / skill.targetHours) * 100 : 0;
   const eta = projectEta(insights, skill.targetHours);
@@ -178,6 +169,7 @@ function ProgressCard({ skill, insights }: { skill: SkillMeta; insights: SkillIn
           ))}
         </dl>
       </Well>
+      <HoursSplit tasks={tasks} color={skill.skillColor} />
     </Card>
   );
 }

@@ -1,6 +1,7 @@
 "use server";
 
 import { and, desc, eq, gte, sql } from "drizzle-orm";
+import type { SkillSessions } from "@/types/skillDashboardTypes";
 import { db } from "@/db/drizzle";
 import { skillTask, timeLog } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
@@ -43,6 +44,40 @@ export async function getSkillInsights(skillId: string): Promise<SkillInsights> 
 
   const byDay = new Map(daily.map((r) => [r.day, r.minutes]));
   return buildProjectInsights(byDay, totals, today);
+}
+
+/** Most sessions the skill page's Sessions tab loads (newest first). */
+const SESSIONS_LIMIT = 200;
+
+/** The skill's time entries, newest first, with their task's title, plus the all-time count. */
+export async function getSkillSessions(skillId: string): Promise<SkillSessions> {
+  const userId = await requireUser();
+  skillId = parseInput(zId, skillId);
+  if (!(await getOwnedSkill(skillId, userId))) throw new NotFoundError("Skill");
+
+  const mine = and(eq(timeLog.skill_id, skillId), eq(timeLog.user_id, userId));
+  const [rows, [count]] = await Promise.all([
+    db
+      .select({
+        id: timeLog.id,
+        minutes: timeLog.minutes,
+        date: sql<string>`to_char(${timeLog.logged_date}, 'YYYY-MM-DD')`,
+        taskTitle: skillTask.title,
+      })
+      .from(timeLog)
+      .innerJoin(skillTask, eq(skillTask.id, timeLog.task_id))
+      .where(mine)
+      .orderBy(desc(timeLog.logged_date), desc(timeLog.tracked_at))
+      .limit(SESSIONS_LIMIT),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        minutes: sql<number>`coalesce(sum(${timeLog.minutes}), 0)`.mapWith(Number),
+      })
+      .from(timeLog)
+      .where(mine),
+  ]);
+  return { sessions: rows, count: count?.count ?? 0, minutes: count?.minutes ?? 0 };
 }
 
 /**

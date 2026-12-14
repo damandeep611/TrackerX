@@ -12,8 +12,7 @@ import { useDialMode } from "@/hooks/useDialMode";
 import { useNowMinute } from "@/hooks/useNowMinute";
 import { fitInWindow, formatClock } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
-import { dayLogRoom, relativeDayLabel, shiftDate } from "@/lib/tracker";
-import { RollingText } from "@/components/ui/metric";
+import { dayLogRoom, daysBetween, relativeDayLabel, shiftDate } from "@/lib/tracker";
 import type {
   BacklogItem,
   TrackerBacklogActions,
@@ -22,15 +21,15 @@ import type {
   TrackerDayActions,
   TrackerDaySummary,
 } from "@/types/tracker";
-import { BacklogCard } from "./BacklogCard";
+import { BACKLOG_OLD_DAYS, BacklogPanel } from "./BacklogCard";
 import { CarryInBanner } from "./CarryInBanner";
 import { ClosedDayCard } from "./ClosedDayCard";
 import { DayClockCard } from "./DayClockCard";
+import { DayRailCard } from "./DayRailCard";
 import { EndOfDayCard } from "./EndOfDayCard";
 import { ReminderNote } from "./ReminderNote";
 import { TaskTable } from "./TaskTable";
-import { TodayLog } from "./TodayLog";
-import { TomorrowCard } from "./TomorrowCard";
+import { TaskTabs } from "./TaskTabs";
 import { TrackerHistory } from "./TrackerHistory";
 
 export type TrackerTab = "day" | "history";
@@ -68,7 +67,7 @@ export function TrackerView({
   /** Another day is loading: show this one read-only and dimmed. */
   loading?: boolean;
   actions: TrackerDayActions;
-  /** Tasks with no day yet (shown under Done on every day). */
+  /** Tasks with no day yet (the Backlog tab on every day). */
   backlog: BacklogItem[];
   backlogActions: TrackerBacklogActions;
   tab: TrackerTab;
@@ -110,14 +109,9 @@ export function TrackerView({
           }
         />
         {historyLoading ? (
-          <div className="space-y-7" aria-busy="true" aria-label="Loading history">
-            <Skeleton className="ml-auto h-8 w-44 rounded-lg" />
-            {Array.from({ length: 2 }).map((_, i) => (
-              <div key={i} className="space-y-2.5">
-                <Skeleton className="h-4 w-48" />
-                <Skeleton className="h-72 rounded-2xl" />
-              </div>
-            ))}
+          <div className="space-y-4" aria-busy="true" aria-label="Loading history">
+            <Skeleton className="h-5 w-full max-w-xl" />
+            <Skeleton className="h-[32rem] rounded-2xl" />
           </div>
         ) : (
           <TrackerHistory
@@ -207,14 +201,18 @@ export function TrackerView({
 
                 const openPlanned = open.reduce((s, t) => s + (t.estimateMinutes ?? 0), 0);
                 const doneActual = done.reduce((s, t) => s + (t.actualMinutes ?? 0), 0);
-                let hasDrift = false;
-                let drift = 0;
+                // Estimate vs actual over the done tasks that have both.
+                let donePlanned = 0;
+                let doneTook = 0;
                 for (const t of done) {
                   if (t.estimateMinutes && t.actualMinutes) {
-                    hasDrift = true;
-                    drift += t.actualMinutes - t.estimateMinutes;
+                    donePlanned += t.estimateMinutes;
+                    doneTook += t.actualMinutes;
                   }
                 }
+                const drift = doneTook - donePlanned;
+                const oldBacklog = backlog.filter((b) => daysBetween(b.addedOn, today) >= BACKLOG_OLD_DAYS).length;
+                const backlogMinutes = backlog.reduce((s, b) => s + (b.estimateMinutes ?? 0), 0);
 
                 // Today only: how many Up next tasks still fit before the window ends.
                 const fit = isToday && !tasksReadOnly && nowMinute !== null ? fitInWindow(day, current, rest, nowMinute) : null;
@@ -229,9 +227,8 @@ export function TrackerView({
                         : `${fit.count} fit before ${until}`,
                 };
 
-                const wrapUp = (inCard: boolean) => (
+                const wrapUp = (
                   <WrapUpBar
-                    inCard={inCard}
                     isToday={isToday}
                     readOnly={readOnly}
                     openCount={open.length}
@@ -240,122 +237,132 @@ export function TrackerView({
                   />
                 );
 
-                return (
+                const upNext = closed ? (
+                  <ClosedDayCard
+                    bare
+                    day={day}
+                    nextDayLabel={nextDayLabel}
+                    mode={dialMode}
+                    disabled={readOnly}
+                    onReopen={actions.reopenDay}
+                    onReview={() => setReviewOpen(true)}
+                  />
+                ) : (
+                  <TaskTable
+                    dayDate={day.date}
+                    bare
+                    tasks={rest}
+                    current={current}
+                    onReleaseCurrent={() => actions.setCurrent(null)}
+                    readOnly={tasksReadOnly}
+                    autoFocusAdd={autoFocusAdd}
+                    emptyText="No tasks were planned this day."
+                    onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
+                    fitMarker={fitMarker}
+                    logRoom={logRoom}
+                    actions={{
+                      ...actions,
+                      reorderTasks: (newRestIds) => {
+                        if (!current) {
+                          actions.reorderTasks([...newRestIds, ...done.map((t) => t.id)]);
+                          return;
+                        }
+                        const currentIndex = open.findIndex((t) => t.id === current.id);
+                        const merged = [...newRestIds];
+                        merged.splice(
+                          Math.min(Math.max(currentIndex, 0), merged.length),
+                          0,
+                          current.id
+                        );
+                        actions.reorderTasks([...merged, ...done.map((t) => t.id)]);
+                      },
+                    }}
+                  />
+                );
+
+                const doneList = (
                   <>
-                    {closed ? (
-                      <ClosedDayCard
-                        day={day}
-                        nextDayLabel={nextDayLabel}
-                        mode={dialMode}
-                        disabled={readOnly}
-                        onReopen={actions.reopenDay}
-                        onReview={() => setReviewOpen(true)}
-                      />
-                    ) : (
-                      <TaskTable
-                        dayDate={day.date}
-                        title="Up next"
-                        tasks={rest}
-                        current={current}
-                        onReleaseCurrent={() => actions.setCurrent(null)}
-                        readOnly={tasksReadOnly}
-                        autoFocusAdd={autoFocusAdd}
-                        emptyText="No tasks were planned this day."
-                        onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
-                        fitMarker={fitMarker}
-                        logRoom={logRoom}
-                        actions={{
-                          ...actions,
-                          reorderTasks: (newRestIds) => {
-                            if (!current) {
-                              actions.reorderTasks([...newRestIds, ...done.map((t) => t.id)]);
-                              return;
-                            }
-                            const currentIndex = open.findIndex((t) => t.id === current.id);
-                            const merged = [...newRestIds];
-                            merged.splice(
-                              Math.min(Math.max(currentIndex, 0), merged.length),
-                              0,
-                              current.id
-                            );
-                            actions.reorderTasks([...merged, ...done.map((t) => t.id)]);
-                          },
-                        }}
-                        headerRight={
-                          open.length > 0 ? (
-                            <span className="tabular text-xs text-muted-foreground">
-                              <RollingText value={String(open.length)} />
-                              {openPlanned > 0 ? ` · ${formatDuration(openPlanned)} planned` : ""}
-                            </span>
-                          ) : null
-                        }
-                      />
+                    {donePlanned > 0 && (
+                      <p className="tabular flex flex-wrap gap-x-4 gap-y-1 px-2.5 text-[13px] text-muted-foreground">
+                        <span>
+                          Planned <span className="text-foreground">{formatDuration(donePlanned)}</span>
+                        </span>
+                        <span>
+                          Took <span className="text-foreground">{formatDuration(doneTook)}</span>
+                        </span>
+                        <span className={drift > 0 ? "text-warning" : drift < 0 ? "text-success" : "text-foreground"}>
+                          {drift > 0 ? `+${formatDuration(drift)}` : drift < 0 ? `−${formatDuration(-drift)}` : "On"}{" "}
+                          <span className="text-muted-foreground">{drift === 0 ? "the estimates" : "vs estimates"}</span>
+                        </span>
+                      </p>
                     )}
-
-                    {done.length > 0 && (
-                      <TaskTable
-                        footer={closed ? undefined : wrapUp(true)}
-                        dayDate={day.date}
-                        title="Done"
-                        tasks={done}
-                        readOnly={tasksReadOnly}
-                        showAdd={false}
-                        reorderable={false}
-                        collapsible
-                        defaultCollapsed={done.length > 3}
-                        actions={actions}
-                        headerRight={
-                          <span className="tabular text-xs text-muted-foreground">
-                            <RollingText value={String(done.length)} />
-                            {doneActual > 0 ? ` · ${formatDuration(doneActual)}` : ""}
-                            {hasDrift && (
-                              <>
-                                {" · "}
-                                <span
-                                  className={
-                                    drift > 0
-                                      ? "text-warning"
-                                      : drift < 0
-                                        ? "text-success"
-                                        : "text-foreground"
-                                  }
-                                >
-                                  {drift > 0
-                                    ? `+${formatDuration(drift)}`
-                                    : drift < 0
-                                      ? `−${formatDuration(-drift)}`
-                                      : "0m"}
-                                </span>
-                                {" vs estimates"}
-                              </>
-                            )}
-                          </span>
-                        }
-                      />
-                    )}
-
-                    {done.length === 0 && !closed && wrapUp(false)}
-
-                    <BacklogCard
-                      items={backlog}
-                      today={today}
-                      dayLabel={isToday ? "today" : relativeDayLabel(day.date, today)}
-                      nextDayLabel={nextDayLabel}
-                      canAddToDay={!tasksReadOnly}
-                      canAddToTomorrow={!readOnly}
-                      readOnly={loading}
-                      actions={backlogActions}
+                    <TaskTable
+                      bare
+                      dayDate={day.date}
+                      tasks={done}
+                      readOnly={tasksReadOnly}
+                      showAdd={false}
+                      reorderable={false}
+                      emptyText="Nothing done yet. Ticked tasks land here."
+                      actions={actions}
                     />
                   </>
+                );
+
+                return (
+                  <TaskTabs
+                    footer={closed ? undefined : wrapUp}
+                    tabs={[
+                      {
+                        id: "next",
+                        label: "Up next",
+                        count: open.length,
+                        sub: openPlanned > 0 ? `${formatDuration(openPlanned)} planned` : undefined,
+                        dot: "bg-brand",
+                        content: upNext,
+                      },
+                      {
+                        id: "done",
+                        label: "Done",
+                        count: done.length,
+                        sub: doneActual > 0 ? `${formatDuration(doneActual)} logged` : undefined,
+                        dot: "bg-success",
+                        content: doneList,
+                      },
+                      {
+                        id: "backlog",
+                        label: "Backlog",
+                        count: backlog.length,
+                        sub:
+                          oldBacklog > 0
+                            ? `${oldBacklog} waiting ${BACKLOG_OLD_DAYS}d+`
+                            : backlogMinutes > 0
+                              ? `${formatDuration(backlogMinutes)} estimated`
+                              : undefined,
+                        dot: oldBacklog > 0 ? "bg-warning" : "bg-subtle-foreground",
+                        content: (
+                          <BacklogPanel
+                            items={backlog}
+                            today={today}
+                            dayLabel={isToday ? "today" : relativeDayLabel(day.date, today)}
+                            nextDayLabel={nextDayLabel}
+                            canAddToDay={!tasksReadOnly}
+                            canAddToTomorrow={!readOnly}
+                            readOnly={loading}
+                            actions={backlogActions}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
                 );
               })()}
             </div>
             <div className="grid min-w-0 gap-4 lg:col-start-2 lg:row-start-2">
-              <TodayLog day={day} isToday={isToday} />
-              <TomorrowCard
-                label={relativeDayLabel(shiftDate(day.date, 1), today)}
-                dayDate={day.date}
-                items={day.tomorrow}
+              <DayRailCard
+                day={day}
+                isToday={isToday}
+                tomorrowLabel={relativeDayLabel(shiftDate(day.date, 1), today)}
                 readOnly={readOnly}
                 actions={actions}
               />
@@ -449,15 +456,12 @@ function CloseDayFooter({
 }
 
 function WrapUpBar({
-  inCard,
   isToday,
   readOnly,
   openCount,
   nextDayLabel,
   onOpen,
 }: {
-  /** Inside the Done card (under its list) instead of a card of its own. */
-  inCard: boolean;
   isToday: boolean;
   readOnly: boolean;
   openCount: number;
@@ -465,12 +469,7 @@ function WrapUpBar({
   onOpen: () => void;
 }) {
   return (
-    <section
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-3",
-        inCard ? "px-2.5 pt-2 pb-1" : "rounded-2xl border border-border bg-card px-4 py-3.5"
-      )}
-    >
+    <section className="mt-1.5 flex flex-wrap items-center justify-between gap-3 border-t border-border px-2.5 pt-3 pb-1">
       <p className="min-w-0 text-sm text-muted-foreground">
         {isToday ? (
           openCount > 0 ? (

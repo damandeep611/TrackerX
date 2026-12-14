@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { History } from "lucide-react";
-import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Well } from "@/components/ui/card";
 import { useDialMode } from "@/hooks/useDialMode";
 import { formatClock, minuteOfDay } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
@@ -13,17 +12,22 @@ import type { TrackerDay } from "@/types/tracker";
 
 const SHOWN = 6;
 
+export type LogEntry = {
+  key: string;
+  at: number;
+  minute: number;
+  minutes: number;
+  fromDone: boolean;
+  title: string;
+  state: "done" | "now" | "open";
+};
+
 /**
  * Every time entry of the day, newest first, at the clock time it was entered
  * (from `tracker_task_logs`). Older actual time with no log isn't listed.
  */
-export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }) {
-  const [mode] = useDialMode();
-  const [all, setAll] = useState(false);
-  // Entries made after the card mounted get a short highlight as they slide in.
-  const [mountedAt] = useState(() => Date.now());
-
-  const entries = day.tasks
+export function logEntries(day: TrackerDay): LogEntry[] {
+  return day.tasks
     .flatMap((task) =>
       task.logs.map((log, i) => ({
         // Stable across the save (the server's timestamp differs from the optimistic one by a few ms).
@@ -33,24 +37,21 @@ export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }
         minutes: log.minutes,
         fromDone: log.fromDone,
         title: task.title,
-        state: task.done ? "done" : task.id === day.currentTaskId ? "now" : "open",
+        state: (task.done ? "done" : task.id === day.currentTaskId ? "now" : "open") as LogEntry["state"],
       }))
     )
     .sort((a, b) => b.at - a.at);
+}
 
-  if (day.tasks.length === 0) return null;
-  const total = entries.reduce((s, e) => s + e.minutes, 0);
+/** The log's list (inside the rail card's Log tab). */
+export function TodayLogList({ entries }: { entries: LogEntry[] }) {
+  const [mode] = useDialMode();
+  const [all, setAll] = useState(false);
+  // Entries made after the list mounted get a short highlight as they slide in.
+  const [mountedAt] = useState(() => Date.now());
   const shown = all ? entries : entries.slice(0, SHOWN);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <History />
-          {isToday ? "Today's log" : "Day log"}
-        </CardTitle>
-        {total > 0 && <CardAction className="tabular text-xs text-muted-foreground">{formatDuration(total)}</CardAction>}
-      </CardHeader>
       <Well className="px-3.5 py-1">
         {entries.length === 0 ? (
           <p className="py-3 text-[13px] text-muted-foreground">
@@ -106,6 +107,5 @@ export function TodayLog({ day, isToday }: { day: TrackerDay; isToday: boolean }
           </button>
         )}
       </Well>
-    </Card>
   );
 }
