@@ -1,19 +1,22 @@
 import { getCurrentUser } from "@/lib/require-user";
+import { landingFontVars } from "@/components/landing/fonts";
+import { Hero } from "@/components/landing/Hero";
 import { LandingNav } from "@/components/landing/LandingNav";
-import { Faq, Features, FinalCta, Hero, HowItWorks, LandingFooter, Numbers } from "@/components/landing/Sections";
+import { DaySection, Faq, FinalCta, Inside, LandingFooter } from "@/components/landing/Sections";
 
 export default async function Home() {
   // Signed-in visitors get "Open dashboard" instead of sign-in buttons.
   const signedIn = Boolean(await getCurrentUser());
 
   return (
-    // The landing page is always dark ("Night mono"), whatever the app theme.
-    <div className="dark min-h-dvh bg-background text-foreground [color-scheme:dark]">
+    // The landing page is always dark, whatever the app theme. Serif headings + Instrument Sans body.
+    <div
+      className={`dark ${landingFontVars} min-h-dvh bg-background font-landing text-[17px] leading-[1.55] text-foreground [color-scheme:dark]`}
+    >
       <LandingNav signedIn={signedIn} />
       <Hero signedIn={signedIn} />
-      <Numbers />
-      <HowItWorks />
-      <Features />
+      <DaySection />
+      <Inside />
       <Faq />
       <FinalCta signedIn={signedIn} />
       <LandingFooter />

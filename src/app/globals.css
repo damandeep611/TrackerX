@@ -17,6 +17,9 @@
   /* Fonts (set in app/layout.tsx via next/font) */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  /* Landing page only (loaded in components/landing/fonts.ts) */
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-landing: var(--font-instrument-sans), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   /* Surfaces */
   --color-background: var(--background);
@@ -268,4 +271,16 @@
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-3px); }
   75% { transform: translateX(3px); }
+}
+
+/* Landing hero: a CSS entrance, so the text shows before (and without) JavaScript. */
+@keyframes landing-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+.landing-rise {
+  animation: landing-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-rise { animation: none; }
 }

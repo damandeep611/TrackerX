@@ -31,7 +31,10 @@ src/components/ui/  design system primitives (including `kpi-tile.tsx`)
 src/components/dashboard/<feature>/  home (TrackerKpis, HoursPerDayCard, ActivityHeatmap), skill-page, skillcardComponents, sandbox (SandboxProgressCard, MonthHoursCard, SessionList = RecentSessions + SessionHistory, QuickLogPanel), tracker (ReminderNote, TaskTable (+ the pinned current row: `NowStrip`, `LiveDot`; `BlockChips`), ClosedDayCard, BacklogCard, DonePanel, DayClockCard, DayClock, TodayLog, TomorrowCard = TomorrowList shared with EndOfDayCard),
                     insights (WeeklyHoursCard, shared), sidebar (nav-config.ts, CommandPalette = Ctrl/⌘K),
                     IconPicker.tsx (icon/color pickers + AppearanceDialog)
-src/components/landing/  landing page; previews render real components with demo-data.ts
+src/components/landing/  landing page ("notebook"): Hero, DayTimeline (a Monday at 7:40 / 10:45 / 2:00 / 6:15, each with a small
+                    working demo built from real pieces: splitTitleTime, DonePanel, DrawnCheck/StrikeLine, RollingText),
+                    OverTheWeeks (Skills / Sandboxes / Overview list, each with an animated panel; auto-advances in view, pauses on hover), Sections (Inside, Faq, FinalCta, footer); fonts.ts = Newsreader (`font-serif`) +
+                    Instrument Sans (`font-landing`), loaded only on `/`
 src/db/schema/      schema.ts (skills; re-exports sandbox-schema + tracker-schema), auth-schema.ts
 src/hooks/          domain hooks (useSkills, useSkillPage, useSandbox, useTracker, useDashboardAnalytics) + UI hooks (useNowMinute, useDialMode)
 src/lib/            server-only: require-user, ownership, validation (zod helpers), skill-hours, user-today
@@ -43,7 +46,7 @@ src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (U
 ## Routes
 | URL | Client component | Data |
 |---|---|---|
-| `/` | landing (server checks session for the CTA) | demo data |
+| `/` | landing (server checks session for the CTA) | sample data in the demos |
 | `/sign-in` | Google button; handles `?next=` + `?error=` | — |
 | `/dashboard` | `HomeDashboard` | skills, dashboard insights (subtitle + skill cards), tracker history (KPIs, chart, heatmap) |
 | `/dashboard/skills/[slug]` | `SkillPage` | tasks (+minutes), insights, tag suggestions |
@@ -79,7 +82,7 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - Look: calm near-black / soft-white surfaces, panel inside panel, hairline borders, monospace tabular numbers with a muted unit, small bar sparklines, segmented progress, delta chips, pill tabs, one accent per metric. Light + dark. Calm and professional: no flashy gradients.
 - Tokens (`globals.css`): surfaces `bg-background` → `bg-card` → `bg-surface-2` → `bg-surface-3`; text `text-foreground` / `text-muted-foreground` / `text-subtle-foreground`; lines `border-border` / `border-border-strong`; accents `brand`, `success`, `warning`, `danger` (+ `-soft`), charts `var(--chart-1..5)`. shadcn `accent` is a hover surface, not a brand color.
 - Shape: cards `rounded-2xl`, wells `rounded-xl`, controls `rounded-lg`, chips `rounded-full`; shadows `shadow-panel` / `shadow-raised`.
-- Sidebar: search (Ctrl/⌘K), Today (open-task count) / Overview / History / Sandboxes, skills with hours, Add a task (N). Landing is always dark (`.dark` wrapper).
+- Sidebar: search (Ctrl/⌘K), Today (open-task count) / Overview / History / Sandboxes, skills with hours, Add a task (N). Landing is always dark (`.dark` wrapper), serif headings, and explains usage in words with at most one small app fragment per step (not a catalogue of dashboard screens). Its hero entrance is CSS (`.landing-rise`) so it shows before hydration.
 - Composition: `PageShell` + `PageHeader`; KPIs = `KpiPanel` / `KpiTile` (Overview) or `StatCard` in `StatGrid` (Skill insights); `Card` > `CardHeader` + `Well` + `CardFooter`; `EmptyState`; overlays = `Dialog` / `Sheet`.
 - Rules: tokens and `components/ui` only. No raw hex, no hand-rolled buttons/modals, nothing below `text-[11px]`, icon buttons need `aria-label`.
 - Motion: presets in `lib/motion.ts`; reduced motion is respected globally. `RollingText` (ui/metric) rolls a changed value; `ProgressBar glowOnChange` brightens on change.
