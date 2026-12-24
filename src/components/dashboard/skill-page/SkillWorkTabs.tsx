@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { AlertCircle, ListTodo } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
@@ -10,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSkillSessions } from "@/hooks/useSkillPage";
 import { formatDuration } from "@/lib/duration";
 import { formatShortDate } from "@/lib/tracker";
-import type { SkillTask, TaskStatus } from "@/types/skillDashboardTypes";
+import type { SkillSession, SkillTask, TaskStatus } from "@/types/skillDashboardTypes";
 import { QuickAddTask } from "./QuickAddTask";
 import { TaskList } from "./TaskList";
 
@@ -121,12 +122,12 @@ function SessionList({
   sessions,
   count,
 }: {
-  sessions: { id: string; minutes: number; date: string; taskTitle: string }[];
+  sessions: SkillSession[];
   count: number;
 }) {
   const [shown, setShown] = useState(SESSIONS_PAGE);
   if (sessions.length === 0) {
-    return <p className="px-3 py-6 text-center text-sm text-muted-foreground">No time logged yet. Log time on a task to see it here.</p>;
+    return <p className="px-3 py-6 text-center text-sm text-muted-foreground">No time logged yet. Log time on a task here, or link a task on Today to this skill.</p>;
   }
   return (
     <div>
@@ -135,7 +136,20 @@ function SessionList({
           <li key={s.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-2.5 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-sm text-foreground">{s.taskTitle}</p>
-              <p className="mt-0.5 text-xs text-subtle-foreground">{formatShortDate(s.date)}</p>
+              <p className="mt-0.5 text-xs text-subtle-foreground">
+                {formatShortDate(s.date)}
+                {s.source === "today" && (
+                  <>
+                    {" · "}
+                    <Link
+                      href={`/dashboard/tracker?date=${s.date}`}
+                      className="rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring"
+                    >
+                      from your day plan
+                    </Link>
+                  </>
+                )}
+              </p>
             </div>
             <span className="tabular text-sm text-foreground">{formatDuration(s.minutes)}</span>
           </li>

@@ -35,6 +35,7 @@ import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
 import { adjustLogs, BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogRoom, withoutDoneLogs } from "@/lib/tracker";
 import type {
   BacklogItem,
+  SkillLink,
   TomorrowItem,
   TrackerBacklogActions,
   TrackerDayActions,
@@ -99,9 +100,14 @@ interface Op {
   apply?: (d: TrackerDayData) => TrackerDayData;
   run: () => Promise<unknown>;
   onSuccess?: (result: unknown) => void;
+  /** Skills whose totals this changes (their pages, the sidebar and Overview refetch). */
+  skills?: (string | null | undefined)[];
 }
 
-const TASK_FIELDS = ["title", "estimateMinutes", "actualMinutes", "done", "carry"] as const;
+const TASK_FIELDS = ["title", "estimateMinutes", "actualMinutes", "done", "carry", "skillId", "skillTag"] as const;
+
+/** Task changes that show on a linked skill: its hours, or the title its page lists. */
+const SKILL_FIELDS = ["title", "actualMinutes", "done", "skillId", "skillTag"] as const;
 
 type NewTask = Omit<TrackerTask, "id"> & { index?: number };
 
@@ -132,7 +138,13 @@ export function useTrackerActions(date: string): TrackerDayActions {
       toast.error(err.message || "Couldn't save that change");
     },
     onSuccess: (result, op) => op.onSuccess?.(result),
-    onSettled: () => {
+    onSettled: (_result, _err, op) => {
+      const skills = new Set(op.skills?.filter((id): id is string => !!id));
+      if (skills.size > 0) {
+        for (const id of skills) qc.invalidateQueries({ queryKey: queryKeys.skills.detail(id) });
+        qc.invalidateQueries({ queryKey: queryKeys.skills.list() });
+        qc.invalidateQueries({ queryKey: queryKeys.dashboard.all });
+      }
       // Refetch only when nothing else is in flight, so a refetch can't undo a pending optimistic change.
       if (qc.isMutating({ mutationKey }) <= 1) qc.invalidateQueries({ queryKey: key });
       qc.invalidateQueries({ queryKey: queryKeys.tracker.history(), refetchType: "none" });
@@ -168,6 +180,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
       }),
       run: () => unwrap(addTrackerTask({ date, ...fields, index })).then((r) => r.task),
       onSuccess: (task) => settleTask(id, task as TrackerTask),
+      skills: input.actualMinutes ? [input.skillId] : undefined,
     });
   };
 
@@ -197,8 +210,8 @@ export function useTrackerActions(date: string): TrackerDayActions {
   };
 
   const updateTask = (id: string, patch: TrackerTaskPatch) => {
+    const t = current()?.day.tasks.find((x) => x.id === id);
     if (patch.actualMinutes !== undefined) {
-      const t = current()?.day.tasks.find((x) => x.id === id);
       if (t && !fitsInDay((patch.actualMinutes ?? 0) - (t.actualMinutes ?? 0))) return;
     }
     mutate({
@@ -209,6 +222,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
       })),
       // Edits to a task that's still saving are sent by settleTask.
       run: () => (isTemp(id) ? Promise.resolve() : unwrap(updateTrackerTask({ taskId: id, patch }))),
+      skills: SKILL_FIELDS.some((f) => patch[f] !== undefined) ? [t?.skillId, patch.skillId] : undefined,
     });
   };
 
@@ -224,7 +238,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
         run: () => unwrap(updateTrackerDay({ date, patch })),
       }),
 
-    addTask: ({ title, estimateMinutes }) =>
+    addTask: ({ title, estimateMinutes, skillId = null, skillTag = null }) =>
       insertTask({
         title,
         estimateMinutes,
@@ -233,6 +247,8 @@ export function useTrackerActions(date: string): TrackerDayActions {
         carry: true,
         carriedFrom: null,
         blockSize: null,
+        skillId,
+        skillTag,
         logs: [],
       }),
 
@@ -263,6 +279,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
           }),
         })),
         run: () => unwrap(completeTrackerTask({ taskId: id, minutes })),
+        skills: minutes > 0 ? [current()?.day.tasks.find((t) => t.id === id)?.skillId] : undefined,
       });
     },
 
@@ -278,6 +295,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
           tasks: day.tasks.filter((t) => t.id !== id),
         })),
         run: () => (isTemp(id) ? Promise.resolve() : unwrap(deleteTrackerTask(id))),
+        skills: task.actualMinutes ? [task.skillId] : undefined,
         onSuccess: () =>
           undoToast(`Deleted “${task.title}”`, () => {
             const { id: _drop, ...fields } = task;
@@ -318,7 +336,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
       mutate({
         apply: mapDay((day) => ({
           ...day,
-          tomorrow: [...day.tomorrow, { id, title, estimateMinutes, carriedFrom: null, sourceTaskId: null }],
+          tomorrow: [...day.tomorrow, { id, title, estimateMinutes, carriedFrom: null, sourceTaskId: null, skillId: null, skillTag: null }],
         })),
         run: () => unwrap(addTomorrowItem({ date, title, estimateMinutes })).then((r) => r.item),
         onSuccess: (item) => settleTomorrow(id, item as TomorrowItem),
@@ -369,6 +387,8 @@ export function useTrackerActions(date: string): TrackerDayActions {
               estimateMinutes: carriedEstimate(t.estimateMinutes, t.actualMinutes),
               carriedFrom: t.carriedFrom ?? day.date,
               sourceTaskId: t.id,
+              skillId: t.skillId,
+              skillTag: t.skillTag,
             });
           }
           return { ...day, closedAt: new Date().toISOString(), currentTaskId: null, tomorrow: [...day.tomorrow, ...moved] };
@@ -392,7 +412,14 @@ export function useTrackerActions(date: string): TrackerDayActions {
       const temp = tempId();
       const prevBacklog = qc.getQueryData<BacklogItem[]>(backlogKey);
       qc.setQueryData<BacklogItem[]>(backlogKey, (b) => [
-        { id: temp, title: task.title, estimateMinutes: task.estimateMinutes, addedOn: task.carriedFrom ?? date },
+        {
+          id: temp,
+          title: task.title,
+          estimateMinutes: task.estimateMinutes,
+          addedOn: task.carriedFrom ?? date,
+          skillId: task.skillId,
+          skillTag: task.skillTag,
+        },
         ...(b ?? []),
       ]);
       mutate({
@@ -478,10 +505,20 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
 
   const items = () => qc.getQueryData<BacklogItem[]>(key) ?? [];
 
-  const add = (input: { title: string; estimateMinutes: number | null; addedOn?: string }) => {
+  const add = (input: { title: string; estimateMinutes: number | null; addedOn?: string } & Partial<SkillLink>) => {
     const id = tempId();
     mutate({
-      apply: (b) => [{ id, title: input.title, estimateMinutes: input.estimateMinutes, addedOn: input.addedOn ?? localDateKey() }, ...b],
+      apply: (b) => [
+        {
+          id,
+          title: input.title,
+          estimateMinutes: input.estimateMinutes,
+          addedOn: input.addedOn ?? localDateKey(),
+          skillId: input.skillId ?? null,
+          skillTag: input.skillTag ?? null,
+        },
+        ...b,
+      ],
       run: () => unwrap(addBacklogItem(input)).then((r) => r.item),
       onSuccess: (item) => qc.setQueryData<BacklogItem[]>(key, (b) => b?.map((x) => (x.id === id ? (item as BacklogItem) : x))),
     });
@@ -504,7 +541,13 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
         run: () => (isTemp(id) ? Promise.resolve() : unwrap(removeBacklogItem(id))),
         onSuccess: () =>
           undoToast(`Removed “${item.title}”`, () =>
-            add({ title: item.title, estimateMinutes: item.estimateMinutes, addedOn: item.addedOn })
+            add({
+              title: item.title,
+              estimateMinutes: item.estimateMinutes,
+              addedOn: item.addedOn,
+              skillId: item.skillId,
+              skillTag: item.skillTag,
+            })
           ),
       });
     },
@@ -533,6 +576,8 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
                       carry: true,
                       carriedFrom: age(x),
                       blockSize: null,
+                      skillId: x.skillId,
+                      skillTag: x.skillTag,
                       logs: [],
                     })),
                   ],
@@ -547,6 +592,8 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
                       estimateMinutes: x.estimateMinutes,
                       carriedFrom: age(x),
                       sourceTaskId: null,
+                      skillId: x.skillId,
+                      skillTag: x.skillTag,
                     })),
                   ],
                 },

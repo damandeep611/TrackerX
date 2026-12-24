@@ -6,7 +6,7 @@ import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useAddTask, useTagSuggestions } from "@/hooks/useSkillPage";
+import { useAddTask } from "@/hooks/useSkillPage";
 import { cn } from "@/lib/utils";
 import type { TaskStatus } from "@/types/skillDashboardTypes";
 import { TagPicker } from "./TagPicker";
@@ -17,7 +17,6 @@ import { TagPicker } from "./TagPicker";
  */
 export function QuickAddTask({ skillId, className }: { skillId: string; className?: string }) {
   const addTask = useAddTask(skillId);
-  const { data: tagSuggestions } = useTagSuggestions(skillId);
   const inputRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [open, setOpen] = useState(false);
@@ -103,12 +102,7 @@ export function QuickAddTask({ skillId, className }: { skillId: string; classNam
             maxLength={700}
             aria-label="Task notes"
           />
-          <TagPicker
-            value={tags}
-            onChange={setTags}
-            recent={tagSuggestions?.recent}
-            suggested={tagSuggestions?.suggested}
-          />
+          <TagPicker skillId={skillId} value={tags} onChange={setTags} />
           <div className="flex items-center justify-between gap-2">
             <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
               <TabsList className="h-8">

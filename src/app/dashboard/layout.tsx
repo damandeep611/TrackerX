@@ -6,7 +6,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <DashboardProviders>
       <div className="flex h-dvh bg-background text-foreground">
         <Sidebar />
-        <main className="min-w-0 flex-1 overflow-y-auto pt-14 md:pt-0">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto max-md:mt-14">{children}</main>
       </div>
     </DashboardProviders>
   );

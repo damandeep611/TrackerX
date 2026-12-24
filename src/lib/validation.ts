@@ -1,12 +1,16 @@
 import "server-only";
 
 import { z } from "zod";
+import { MAX_TAG_LENGTH } from "@/types/skillDashboardTypes";
 
 /** Postgres uuid (lenient about version bits, like Postgres itself). */
 export const zId = z.guid();
 
 /** Trimmed, non-empty string with a max length. */
 export const zText = (max: number) => z.string().trim().min(1).max(max);
+
+/** One skill tag. */
+export const zSkillTag = zText(MAX_TAG_LENGTH);
 
 /** Optional free text: trimmed, empty becomes null. */
 export const zOptionalText = (max: number) =>

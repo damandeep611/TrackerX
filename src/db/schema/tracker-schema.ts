@@ -11,6 +11,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
+import { skillCard } from "./schema";
 
 /**
  * Daily tracker (/dashboard/tracker). One row per user per local calendar day.
@@ -60,8 +61,14 @@ export const trackerTasks = pgTable("tracker_tasks", {
   carriedFrom: date("carried_from", { mode: "string" }),
   /** "Break into blocks" preset: the first block's minutes (40, 50 or 90); null = no blocks. */
   blockSize: integer("block_size"),
+  /** Skill this counts toward (its logged time adds to the skill's hours), and one of that skill's tags. */
+  skillId: uuid("skill_id").references((): AnyPgColumn => skillCard.id, { onDelete: "set null" }),
+  skillTag: text("skill_tag"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
-}, (t) => [index("tracker_tasks_day_position_idx").on(t.dayId, t.position)]);
+}, (t) => [
+  index("tracker_tasks_day_position_idx").on(t.dayId, t.position),
+  index("tracker_tasks_skill_idx").on(t.skillId),
+]);
 
 /**
  * Time added to a task, one row per entry, stamped when it was entered (the dial
@@ -96,6 +103,9 @@ export const trackerTomorrow = pgTable("tracker_tomorrow", {
   carriedFrom: date("carried_from", { mode: "string" }),
   /** The unfinished task this item was moved from ("Close the day"); null for items typed in. */
   sourceTaskId: uuid("source_task_id").references(() => trackerTasks.id, { onDelete: "set null" }),
+  /** The task's skill link, kept for when it becomes a task again. */
+  skillId: uuid("skill_id").references((): AnyPgColumn => skillCard.id, { onDelete: "set null" }),
+  skillTag: text("skill_tag"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("tracker_tomorrow_day_position_idx").on(t.dayId, t.position)]);
 
@@ -112,5 +122,8 @@ export const trackerBacklog = pgTable("tracker_backlog", {
   title: text("title").notNull(),
   estimateMinutes: integer("estimate_minutes"),
   addedOn: date("added_on", { mode: "string" }).notNull(),
+  /** The task's skill link, kept for when it becomes a task again. */
+  skillId: uuid("skill_id").references((): AnyPgColumn => skillCard.id, { onDelete: "set null" }),
+  skillTag: text("skill_tag"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 }, (t) => [index("tracker_backlog_user_created_idx").on(t.userId, t.createdAt)]);

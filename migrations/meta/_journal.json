@@ -253,6 +253,13 @@
       "when": 1797089658057,
       "tag": "0035_married_patriot",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798090438530,
+      "tag": "0036_luxuriant_namorita",
+      "breakpoints": true
     }
   ]
 }

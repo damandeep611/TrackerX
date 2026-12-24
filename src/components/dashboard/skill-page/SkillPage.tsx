@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, ChevronLeft, MoreHorizontal, Palette, Trash2 } from "lucide-react";
+import { AlertCircle, ChevronLeft, MoreHorizontal, Palette, Tag, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
@@ -26,7 +26,7 @@ import { SegmentedProgress } from "@/components/ui/metric";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSkillInsights, useSkillTasks } from "@/hooks/useSkillPage";
+import { useSkillInsights, useSkillLinkedTime, useSkillTasks } from "@/hooks/useSkillPage";
 import { useDeleteSkillCard, useUpdateSkillAppearance } from "@/hooks/useSkills";
 import { IconBadge } from "@/components/ui/icon-badge";
 import { isItemIconKey, type ItemIconKey } from "@/lib/item-icons";
@@ -40,9 +40,10 @@ import {
   formatHours,
   type SkillInsights,
 } from "@/lib/insights";
-import type { SkillTask } from "@/types/skillDashboardTypes";
+import type { SkillLinkedTime, SkillTask } from "@/types/skillDashboardTypes";
 import { HoursSplit, TagsCard, WeeksCard } from "./SkillSideCards";
 import { SkillWorkTabs } from "./SkillWorkTabs";
+import { TagsDialog } from "./TagsDialog";
 
 export type SkillMeta = {
   id: string;
@@ -62,7 +63,10 @@ export type SkillMeta = {
 export default function SkillPage({ skill }: { skill: SkillMeta }) {
   const tasksQuery = useSkillTasks(skill.id);
   const insightsQuery = useSkillInsights(skill.id);
+  const linkedQuery = useSkillLinkedTime(skill.id);
+  const [editingTags, setEditingTags] = useState(false);
   const tasks = tasksQuery.data ?? [];
+  const linked = linkedQuery.data ?? [];
   const insights = insightsQuery.data;
 
   return (
@@ -86,11 +90,11 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
             </span>
           }
           description={insights ? buildSkillTakeaway(insights, skill.targetHours) : skill.description}
-          actions={<SkillMenu skill={skill} />}
+          actions={<SkillMenu skill={skill} onEditTags={() => setEditingTags(true)} />}
         />
 
         {insights ? (
-          <ProgressCard skill={skill} insights={insights} tasks={tasks} />
+          <ProgressCard skill={skill} insights={insights} tasks={tasks} linked={linked} />
         ) : insightsQuery.isError ? (
           <LoadError what="progress" onRetry={() => insightsQuery.refetch()} />
         ) : (
@@ -109,15 +113,26 @@ export default function SkillPage({ skill }: { skill: SkillMeta }) {
           />
           <aside className="grid min-w-0 gap-4">
             {insights ? <WeeksCard insights={insights} color={skill.skillColor} /> : <Skeleton className="h-40 rounded-2xl" />}
-            <TagsCard tasks={tasks} color={skill.skillColor} />
+            <TagsCard tasks={tasks} linked={linked} color={skill.skillColor} onEdit={() => setEditingTags(true)} />
           </aside>
         </div>
+        {editingTags && <TagsDialog skillId={skill.id} onClose={() => setEditingTags(false)} />}
       </PageShell>
     </TooltipProvider>
   );
 }
 
-function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: SkillInsights; tasks: SkillTask[] }) {
+function ProgressCard({
+  skill,
+  insights,
+  tasks,
+  linked,
+}: {
+  skill: SkillMeta;
+  insights: SkillInsights;
+  tasks: SkillTask[];
+  linked: SkillLinkedTime[];
+}) {
   const total = splitHours(insights.totalMinutes);
   const pct = skill.targetHours > 0 ? (insights.totalMinutes / 60 / skill.targetHours) * 100 : 0;
   const eta = projectEta(insights, skill.targetHours);
@@ -125,7 +140,7 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
   const step = skill.targetHours >= 60 ? 20 : Math.max(Math.round(skill.targetHours / 4), 1);
   const markers = Array.from({ length: Math.floor(skill.targetHours / step) }, (_, i) => (i + 1) * step);
   // "Where the hours went" joins the row on wide screens, and sits under it on narrower ones.
-  const hasSplit = tasks.some((t) => t.minutes > 0);
+  const hasSplit = linked.length > 0 || tasks.some((t) => t.minutes > 0);
 
   const stats = [
     { label: "This week", value: formatHours(insights.last7.minutes) },
@@ -179,6 +194,7 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
         {hasSplit && (
           <HoursSplit
             tasks={tasks}
+            linked={linked}
             color={skill.skillColor}
             className="border-t border-border px-0 pt-4 pb-0 sm:col-span-2 xl:col-span-1 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6 xl:[&_ul]:grid xl:[&_ul]:grid-cols-2"
           />
@@ -188,7 +204,7 @@ function ProgressCard({ skill, insights, tasks }: { skill: SkillMeta; insights: 
   );
 }
 
-function SkillMenu({ skill }: { skill: SkillMeta }) {
+function SkillMenu({ skill, onEditTags }: { skill: SkillMeta; onEditTags: () => void }) {
   const router = useRouter();
   const deleteSkill = useDeleteSkillCard();
   const updateAppearance = useUpdateSkillAppearance();
@@ -230,6 +246,10 @@ function SkillMenu({ skill }: { skill: SkillMeta }) {
             <Palette />
             Icon &amp; color
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onEditTags}>
+            <Tag />
+            Edit tags
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
             <Trash2 />
             Delete skill
@@ -252,7 +272,8 @@ function SkillMenu({ skill }: { skill: SkillMeta }) {
           <DialogHeader>
             <DialogTitle>Delete {skill.skillName}?</DialogTitle>
             <DialogDescription>
-              All of its tasks and logged time are removed for good. This can&apos;t be undone.
+              All of its tasks and logged time are removed for good. Linked tasks on Today keep their time but lose the link.
+              This can&apos;t be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

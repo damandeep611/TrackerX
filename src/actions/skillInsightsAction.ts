@@ -1,11 +1,12 @@
 "use server";
 
-import { and, desc, eq, gte, sql } from "drizzle-orm";
-import type { SkillSessions } from "@/types/skillDashboardTypes";
+import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
+import type { SkillLinkedTime, SkillSession, SkillSessions } from "@/types/skillDashboardTypes";
 import { db } from "@/db/drizzle";
-import { skillTask, timeLog } from "@/db/schema/schema";
+import { skillTask, timeLog, trackerDays, trackerTasks } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedSkill, NotFoundError } from "@/lib/ownership";
+import { skillTime } from "@/lib/skill-time";
 import { getUserToday } from "@/lib/user-today";
 import { parseInput, zId } from "@/lib/validation";
 import {
@@ -15,6 +16,10 @@ import {
   type SkillInsights,
 } from "@/lib/insights";
 
+/** Today tasks with logged time that count toward the skill (join tracker_days for the owner check). */
+const linkedTo = (skillId: string, userId: string) =>
+  and(eq(trackerTasks.skillId, skillId), eq(trackerDays.userId, userId), gt(trackerTasks.actualMinutes, 0));
+
 /** Trend, streak, consistency and totals for one skill (2 queries in parallel). */
 export async function getSkillInsights(skillId: string): Promise<SkillInsights> {
   const userId = await requireUser();
@@ -23,23 +28,20 @@ export async function getSkillInsights(skillId: string): Promise<SkillInsights> 
 
   const today = await getUserToday();
   const keys = lastNDays(INSIGHTS_WINDOW_DAYS, today);
-  const start = new Date(`${keys[0]}T00:00:00.000Z`);
-  const day = sql<string>`to_char(${timeLog.logged_date}, 'YYYY-MM-DD')`;
-  const mine = and(eq(timeLog.skill_id, skillId), eq(timeLog.user_id, userId));
+  const time = skillTime(userId, skillId);
 
   const [daily, [totals]] = await Promise.all([
     db
-      .select({ day, minutes: sql<number>`sum(${timeLog.minutes})`.mapWith(Number) })
-      .from(timeLog)
-      .where(and(mine, gte(timeLog.logged_date, start)))
-      .groupBy(day),
+      .select({ day: time.day, minutes: sql<number>`sum(${time.minutes})`.mapWith(Number) })
+      .from(time)
+      .where(gte(time.day, keys[0]))
+      .groupBy(time.day),
     db
       .select({
-        minutes: sql<number>`coalesce(sum(${timeLog.minutes}), 0)`.mapWith(Number),
-        last: sql<string | null>`to_char(max(${timeLog.logged_date}), 'YYYY-MM-DD')`,
+        minutes: sql<number>`coalesce(sum(${time.minutes}), 0)`.mapWith(Number),
+        last: sql<string | null>`max(${time.day})`,
       })
-      .from(timeLog)
-      .where(mine),
+      .from(time),
   ]);
 
   const byDay = new Map(daily.map((r) => [r.day, r.minutes]));
@@ -49,20 +51,25 @@ export async function getSkillInsights(skillId: string): Promise<SkillInsights> 
 /** Most sessions the skill page's Sessions tab loads (newest first). */
 const SESSIONS_LIMIT = 200;
 
-/** The skill's time entries, newest first, with their task's title, plus the all-time count. */
+/**
+ * The skill's time entries, newest first, with their task's title, plus the all-time
+ * count. A linked Today task is one entry per day, however often time was added.
+ */
 export async function getSkillSessions(skillId: string): Promise<SkillSessions> {
   const userId = await requireUser();
   skillId = parseInput(zId, skillId);
   if (!(await getOwnedSkill(skillId, userId))) throw new NotFoundError("Skill");
 
   const mine = and(eq(timeLog.skill_id, skillId), eq(timeLog.user_id, userId));
-  const [rows, [count]] = await Promise.all([
+  const time = skillTime(userId, skillId);
+  const [rows, linked, [count]] = await Promise.all([
     db
       .select({
         id: timeLog.id,
         minutes: timeLog.minutes,
         date: sql<string>`to_char(${timeLog.logged_date}, 'YYYY-MM-DD')`,
         taskTitle: skillTask.title,
+        at: timeLog.tracked_at,
       })
       .from(timeLog)
       .innerJoin(skillTask, eq(skillTask.id, timeLog.task_id))
@@ -71,47 +78,45 @@ export async function getSkillSessions(skillId: string): Promise<SkillSessions> 
       .limit(SESSIONS_LIMIT),
     db
       .select({
-        count: sql<number>`count(*)`.mapWith(Number),
-        minutes: sql<number>`coalesce(sum(${timeLog.minutes}), 0)`.mapWith(Number),
+        id: trackerTasks.id,
+        minutes: sql<number>`${trackerTasks.actualMinutes}`.mapWith(Number),
+        date: trackerDays.date,
+        taskTitle: trackerTasks.title,
+        at: trackerTasks.createdAt,
       })
-      .from(timeLog)
-      .where(mine),
+      .from(trackerTasks)
+      .innerJoin(trackerDays, eq(trackerDays.id, trackerTasks.dayId))
+      .where(linkedTo(skillId, userId))
+      .orderBy(desc(trackerDays.date), desc(trackerTasks.createdAt))
+      .limit(SESSIONS_LIMIT),
+    db
+      .select({
+        count: sql<number>`count(*)`.mapWith(Number),
+        minutes: sql<number>`coalesce(sum(${time.minutes}), 0)`.mapWith(Number),
+      })
+      .from(time),
   ]);
-  return { sessions: rows, count: count?.count ?? 0, minutes: count?.minutes ?? 0 };
+  const sessions: SkillSession[] = [
+    ...rows.map((r) => ({ ...r, source: "skill" as const })),
+    ...linked.map((r) => ({ ...r, source: "today" as const })),
+  ]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.at.getTime() - a.at.getTime())
+    .slice(0, SESSIONS_LIMIT)
+    .map(({ id, minutes, date, taskTitle, source }) => ({ id, minutes, date, taskTitle, source }));
+  return { sessions, count: count?.count ?? 0, minutes: count?.minutes ?? 0 };
 }
 
-/**
- * Tag chips for the task form: this skill's most recently used tags, plus a
- * few of the user's most frequent tags across all skills that aren't already
- * in the recent list.
- */
-export async function getTagSuggestions(
-  skillId: string
-): Promise<{ recent: string[]; suggested: string[] }> {
+/** Time from Today tasks linked to the skill, per title and tag (a task carried over several days is one row). */
+export async function getSkillLinkedTime(skillId: string): Promise<SkillLinkedTime[]> {
   const userId = await requireUser();
   skillId = parseInput(zId, skillId);
 
-  const [recentRows, frequent] = await Promise.all([
-    db
-      .select({ tags: skillTask.tags })
-      .from(skillTask)
-      .where(and(eq(skillTask.skill_id, skillId), eq(skillTask.user_id, userId)))
-      .orderBy(desc(skillTask.updatedAt))
-      .limit(40),
-    db.execute<{ tag: string; n: number }>(sql`
-      select t.tag, count(*)::int as n
-      from ${skillTask}, unnest(${skillTask.tags}) as t(tag)
-      where ${skillTask.user_id} = ${userId}
-      group by t.tag
-      order by n desc, t.tag
-      limit 12
-    `),
-  ]);
-
-  const recent = [...new Set(recentRows.flatMap((r) => r.tags ?? []))].slice(0, 6);
-  const suggested = frequent.rows
-    .map((r) => r.tag)
-    .filter((t) => !recent.includes(t))
-    .slice(0, 3);
-  return { recent, suggested };
+  const minutes = sql<number>`sum(${trackerTasks.actualMinutes})`.mapWith(Number);
+  return db
+    .select({ title: trackerTasks.title, tag: trackerTasks.skillTag, minutes })
+    .from(trackerTasks)
+    .innerJoin(trackerDays, eq(trackerDays.id, trackerTasks.dayId))
+    .where(linkedTo(skillId, userId))
+    .groupBy(trackerTasks.title, trackerTasks.skillTag)
+    .orderBy(desc(minutes));
 }

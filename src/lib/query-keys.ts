@@ -2,7 +2,7 @@
  * Single source of truth for React Query keys.
  * Keys are hierarchical so a prefix invalidates everything under it, e.g.
  * `queryKeys.skills.detail(id)` invalidates that skill's tasks, insights and
- * tag suggestions in one call.
+ * tags in one call.
  */
 export const queryKeys = {
   skills: {
@@ -12,7 +12,8 @@ export const queryKeys = {
     tasks: (skillId: string) => [...queryKeys.skills.detail(skillId), "tasks"] as const,
     insights: (skillId: string) => [...queryKeys.skills.detail(skillId), "insights"] as const,
     sessions: (skillId: string) => [...queryKeys.skills.detail(skillId), "sessions"] as const,
-    tagSuggestions: (skillId: string) => [...queryKeys.skills.detail(skillId), "tagSuggestions"] as const,
+    tags: (skillId: string) => [...queryKeys.skills.detail(skillId), "tags"] as const,
+    linked: (skillId: string) => [...queryKeys.skills.detail(skillId), "linked"] as const,
   },
   dashboard: {
     all: ["dashboard"] as const,

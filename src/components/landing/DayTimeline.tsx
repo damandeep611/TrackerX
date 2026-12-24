@@ -292,6 +292,8 @@ const DEMO_TASK: TrackerTask = {
   carry: false,
   carriedFrom: null,
   blockSize: null,
+  skillId: null,
+  skillTag: null,
   logs: [],
 };
 

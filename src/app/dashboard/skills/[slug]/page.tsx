@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { skillCard } from "@/db/schema/schema";
 import { getSkillTasks } from "@/actions/skillTaskAction";
-import { getSkillInsights, getTagSuggestions } from "@/actions/skillInsightsAction";
+import { getSkillInsights, getSkillLinkedTime } from "@/actions/skillInsightsAction";
+import { getSkillTags } from "@/actions/skillTagAction";
 import SkillPage from "@/components/dashboard/skill-page/SkillPage";
 import { getQueryClient } from "@/lib/query-client";
 import { queryKeys } from "@/lib/query-keys";
@@ -36,7 +37,8 @@ export default async function SkillRoute({ params }: { params: Promise<{ slug: s
   await Promise.all([
     queryClient.prefetchQuery({ queryKey: queryKeys.skills.tasks(skill.id), queryFn: () => getSkillTasks(skill.id) }),
     queryClient.prefetchQuery({ queryKey: queryKeys.skills.insights(skill.id), queryFn: () => getSkillInsights(skill.id) }),
-    queryClient.prefetchQuery({ queryKey: queryKeys.skills.tagSuggestions(skill.id), queryFn: () => getTagSuggestions(skill.id) }),
+    queryClient.prefetchQuery({ queryKey: queryKeys.skills.tags(skill.id), queryFn: () => getSkillTags(skill.id) }),
+    queryClient.prefetchQuery({ queryKey: queryKeys.skills.linked(skill.id), queryFn: () => getSkillLinkedTime(skill.id) }),
   ]);
 
   return (

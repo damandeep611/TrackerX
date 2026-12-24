@@ -273,6 +273,18 @@
   75% { transform: translateX(3px); }
 }
 
+/* History: a day's marks draw in from the left when its week loads. */
+@keyframes history-bar {
+  from { opacity: 0; transform: scaleX(0); }
+}
+.history-bar {
+  transform-origin: left;
+  animation: history-bar 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .history-bar { animation: none; }
+}
+
 /* Landing hero: a CSS entrance, so the text shows before (and without) JavaScript. */
 @keyframes landing-rise {
   from { opacity: 0; transform: translateY(14px); }

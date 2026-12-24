@@ -1,9 +1,9 @@
 "use server";
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { gte, sql } from "drizzle-orm";
 import { db } from "@/db/drizzle";
-import { timeLog } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
+import { skillTime } from "@/lib/skill-time";
 import { getUserToday } from "@/lib/user-today";
 import {
   lastNDays,
@@ -26,33 +26,29 @@ export async function getDashboardInsights(): Promise<DashboardInsights> {
   const now = await getUserToday();
   const keys = lastNDays(HISTORY_DAYS, now);
   const skillKeys = keys.slice(-SKILL_DAYS);
-  const historyStart = new Date(`${keys[0]}T00:00:00.000Z`);
-  const skillStart = new Date(`${skillKeys[0]}T00:00:00.000Z`);
 
-  // logged_date is a date stored at UTC midnight (timestamp without tz).
-  const day = sql<string>`to_char(${timeLog.logged_date}, 'YYYY-MM-DD')`;
-  const minutes = sql<number>`sum(${timeLog.minutes})`.mapWith(Number);
-  const mine = eq(timeLog.user_id, userId);
+  // The skills' own logs + Today tasks linked to them. Days are "YYYY-MM-DD", so they compare as text.
+  const time = skillTime(userId);
+  const minutes = sql<number>`sum(${time.minutes})`.mapWith(Number);
 
   const [daily, skillDaily, lastLogged] = await Promise.all([
     db
-      .select({ day, minutes })
-      .from(timeLog)
-      .where(and(mine, gte(timeLog.logged_date, historyStart)))
-      .groupBy(day),
+      .select({ day: time.day, minutes })
+      .from(time)
+      .where(gte(time.day, keys[0]))
+      .groupBy(time.day),
     db
-      .select({ skillId: timeLog.skill_id, day, minutes })
-      .from(timeLog)
-      .where(and(mine, gte(timeLog.logged_date, skillStart)))
-      .groupBy(timeLog.skill_id, day),
+      .select({ skillId: time.skillId, day: time.day, minutes })
+      .from(time)
+      .where(gte(time.day, skillKeys[0]))
+      .groupBy(time.skillId, time.day),
     db
       .select({
-        skillId: timeLog.skill_id,
-        last: sql<string>`to_char(max(${timeLog.logged_date}), 'YYYY-MM-DD')`,
+        skillId: time.skillId,
+        last: sql<string>`max(${time.day})`,
       })
-      .from(timeLog)
-      .where(mine)
-      .groupBy(timeLog.skill_id),
+      .from(time)
+      .groupBy(time.skillId),
   ]);
 
   const summary = summarize(new Map(daily.map((r) => [r.day, r.minutes])), now, HISTORY_DAYS);

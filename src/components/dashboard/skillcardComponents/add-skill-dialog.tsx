@@ -20,6 +20,7 @@ import { IconBadge } from "@/components/ui/icon-badge";
 import { DEFAULT_SKILL_COLOR } from "@/lib/skill-colors";
 import type { ItemIconKey } from "@/lib/item-icons";
 import { ColorPicker, IconPicker } from "../IconPicker";
+import { TagListField } from "../skill-page/TagListField";
 
 const TARGET_PRESETS = [20, 50, 100, 500];
 
@@ -30,6 +31,7 @@ const EMPTY = {
   skillColor: DEFAULT_SKILL_COLOR as string,
   icon: "target" as ItemIconKey,
   description: "",
+  tags: [] as string[],
 };
 
 export function AddSkillDialog({
@@ -71,6 +73,7 @@ export function AddSkillDialog({
         skillColor: form.skillColor,
         icon: form.icon,
         description: form.description.trim() || undefined,
+        tags: form.tags,
       });
       toast.success(`${form.skillName.trim()} added`);
       onOpenChange(false);
@@ -148,6 +151,13 @@ export function AddSkillDialog({
                 </Chip>
               ))}
             </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label htmlFor="skill-tags">
+              Tags <span className="font-normal text-muted-foreground">(optional, you can edit them later)</span>
+            </Label>
+            <TagListField id="skill-tags" value={form.tags} onChange={(tags) => set("tags", tags)} />
           </div>
 
           <IconPicker value={form.icon} onChange={(icon) => set("icon", icon)} color={form.skillColor} />

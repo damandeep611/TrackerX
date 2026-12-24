@@ -19,6 +19,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Target,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -44,12 +45,14 @@ import {
   BLOCK_PRESETS,
   MAX_TRACKER_TASK_MINUTES,
   MAX_TRACKER_TITLE_LENGTH,
+  type SkillLink,
   type TrackerDayActions,
   type TrackerTask,
 } from "@/types/tracker";
 import { BlockChips, ladderPreview } from "./BlockChips";
 import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
+import { SkillChip, SkillLinkItems, useSkillOptions } from "./SkillLink";
 
 /**
  * Desktop columns: # / grip · check · task · est / actual · actions.
@@ -479,13 +482,14 @@ function TaskRow({
           animate={{ opacity: task.done ? 0.55 : 1 }}
           transition={{ duration: duration.slow, ease: ease.out }}
         >
-          <div className="flex min-h-7 min-w-0 items-start gap-2 py-[3px]">
+          {/* On phones the skill chip drops under the title. */}
+          <div className="flex min-h-7 min-w-0 items-start gap-2 py-[3px] max-sm:flex-wrap max-sm:gap-y-1">
             {isCurrent && (
               <span className="flex h-[21px] items-center sm:hidden">
                 <LiveDot />
               </span>
             )}
-            <span className="relative min-w-0 flex-1">
+            <span className={cn("relative min-w-0 flex-1", isCurrent ? "max-sm:basis-[80%]" : "max-sm:basis-full")}>
             <InlineText
               value={task.title}
               onCommit={(title) => onUpdate({ title })}
@@ -501,6 +505,14 @@ function TaskRow({
             />
             {settling && <StrikeLine />}
             </span>
+            <SkillChip
+              value={task}
+              onChange={onUpdate}
+              readOnly={readOnly}
+              showEmpty={!task.done}
+              title={task.title}
+              emptyClassName={cn(REVEAL_ON_HOVER, "hidden sm:inline-flex")}
+            />
             {task.carriedFrom && (
               <span
                 title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}
@@ -614,6 +626,7 @@ function TaskRow({
               onRelease={isCurrent ? onRelease : undefined}
               onToBacklog={onToBacklog}
               onBlocks={task.done ? undefined : setBlocks}
+              onLink={onUpdate}
               onDelete={onDelete}
             />
           </div>
@@ -879,6 +892,7 @@ function RowMenu({
   onRelease,
   onToBacklog,
   onBlocks,
+  onLink,
   onDelete,
 }: {
   task: TrackerTask;
@@ -892,9 +906,11 @@ function RowMenu({
   onToBacklog?: () => void;
   /** Open tasks: pick a block preset, or null to remove the blocks. */
   onBlocks?: (preset: number | null) => void;
+  onLink: (link: SkillLink) => void;
   onDelete: () => void;
 }) {
   const hasTime = (task.actualMinutes ?? 0) > 0;
+  const hasSkills = useSkillOptions().length > 0;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -969,6 +985,17 @@ function RowMenu({
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
+        {hasSkills && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Target />
+              Link to skill
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-80 w-52 overflow-y-auto">
+              <SkillLinkItems value={task} onChange={onLink} />
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
         <DropdownMenuSeparator />
         {onToBacklog && (
           <DropdownMenuItem
@@ -996,6 +1023,8 @@ function RowMenu({
  */
 export const ADD_TASK_INPUT_ID = "tracker-add-task";
 
+const NO_LINK: SkillLink = { skillId: null, skillTag: null };
+
 function AddTaskRow({
   grid,
   onAdd,
@@ -1010,6 +1039,7 @@ function AddTaskRow({
   const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [estimate, setEstimate] = useState<number | null>(null);
+  const [link, setLink] = useState(NO_LINK);
   // Enter in the estimate commits and submits in the same tick, so read the latest value from a ref.
   const estimateRef = useRef<number | null>(null);
   // Remount the estimate field after each add so its text clears.
@@ -1024,11 +1054,12 @@ function AddTaskRow({
     const split = estimateRef.current === null ? splitTitleTime(t) : null;
     onAdd(
       split
-        ? { title: split.title, estimateMinutes: split.minutes }
-        : { title: t, estimateMinutes: estimateRef.current }
+        ? { title: split.title, estimateMinutes: split.minutes, ...link }
+        : { title: t, estimateMinutes: estimateRef.current, ...link }
     );
     setTitle("");
     setEstimate(null);
+    setLink(NO_LINK);
     estimateRef.current = null;
     setRound((r) => r + 1);
     titleRef.current?.focus();
@@ -1051,18 +1082,21 @@ function AddTaskRow({
         <Plus className={ADD_PLUS} aria-hidden />
       </span>
       <Plus className={cn(ADD_PLUS, "size-4 shrink-0 text-subtle-foreground sm:hidden")} aria-hidden />
-      <input
-        ref={titleRef}
-        id={ADD_TASK_INPUT_ID}
-        autoFocus={autoFocus}
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && setTitle("")}
-        maxLength={MAX_TRACKER_TITLE_LENGTH}
-        placeholder={first ? "What's the first thing today? e.g. Plan the week 30m" : "Add a task… e.g. Fix auth bug 1h30"}
-        aria-label="New task"
-        className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground sm:col-span-2"
-      />
+      <span className="flex min-w-0 flex-1 items-center gap-2 sm:col-span-2">
+        <input
+          ref={titleRef}
+          id={ADD_TASK_INPUT_ID}
+          autoFocus={autoFocus}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setTitle("")}
+          maxLength={MAX_TRACKER_TITLE_LENGTH}
+          placeholder={first ? "What's the first thing today? e.g. Plan the week 30m" : "Add a task… e.g. Fix auth bug 1h30"}
+          aria-label="New task"
+          className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground"
+        />
+        <SkillChip value={link} onChange={(l) => setLink(l)} showEmpty title="the new task" />
+      </span>
       <span className="relative flex shrink-0 sm:mr-[5.1rem] sm:justify-self-end">
         {/* A short wash each time the title's time is picked up or changes. */}
         <AnimatePresence>

@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useDeleteTask, useTagSuggestions, useUpdateTask } from "@/hooks/useSkillPage";
+import { useDeleteTask, useUpdateTask } from "@/hooks/useSkillPage";
 import { formatDuration } from "@/lib/duration";
 import type { SkillTask, SkillTaskPatch, TaskStatus } from "@/types/skillDashboardTypes";
 import { TaskRow } from "./TaskRow";
@@ -28,7 +28,6 @@ const EMPTY: Record<TaskStatus, string> = {
 export function TaskList({ skillId, tasks, status }: { skillId: string; tasks: SkillTask[]; status: TaskStatus }) {
   const updateTask = useUpdateTask(skillId);
   const deleteTask = useDeleteTask(skillId);
-  const { data: tagSuggestions } = useTagSuggestions(skillId);
   const [editing, setEditing] = useState<SkillTask | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<SkillTask | null>(null);
 
@@ -86,8 +85,6 @@ export function TaskList({ skillId, tasks, status }: { skillId: string; tasks: S
           task={editing}
           onClose={() => setEditing(null)}
           onSave={(patch) => save(editing, patch)}
-          recentTags={tagSuggestions?.recent}
-          suggestedTags={tagSuggestions?.suggested}
         />
       )}
 

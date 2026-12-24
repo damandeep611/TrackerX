@@ -12,8 +12,16 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - No Kanban (status list instead), no sandbox phases, no 80-hour goals.
 - Sandbox sessions are minutes + date (no start/end times).
 
+## 0. Current round (owner's list, 2026-12-24), in this order
+- [x] **Skill tags as a fixed set** **[migration]** (2026-12-24, `skillcard.tags`, `TagsDialog`): each skill has its own short tag list (max 10), set when creating the skill or later; add several at once, rename, delete. Tasks pick from that list only.
+- [x] **Link a tracker task to a skill** **[migration]** (2026-12-24, `skill_id` + `skill_tag`, `SkillLink.tsx`): its logged time counts toward the skill (details in section 1).
+- [x] **History** (2026-12-24, mockup B, `HistoryStrip`): "A usual day" + the hour axis stick to the top while scrolling, with a lane for the day being read; plus micro-interactions.
+- [ ] **Today**: another refinement pass + micro-interactions. Mockups first.
+- [ ] **Sandbox cards** redesign + small improvements. Mockups first.
+- [ ] **Micro-interactions on the other pages** (Overview, Skill, Sandbox detail).
+
 ## 1. Tracker
-- [ ] ★ **Link a tracker task to a skill/sandbox** **[migration]**: its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.
+- [x] ★ **Link a tracker task to a skill** **[migration]** (2026-12-24; skills only, sandboxes are out by choice): its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.
 - [ ] ★ **Working past midnight**: a "my day ends at 4am" offset in `getUserToday()` and the client's today.
 - [x] ★ **Time in the title**: `Fix auth bug 1h30` fills title + estimate (`parseTrackerDuration`, `AddTaskRow`).
 - [x] **Long titles wrap** (2026-12-12): task + tomorrow titles wrap, limit 600 chars (~100 words).

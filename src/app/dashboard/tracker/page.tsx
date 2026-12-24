@@ -1,4 +1,5 @@
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
+import { getSkillCard } from "@/actions/skillCardAction";
 import { getTrackerBacklog, getTrackerDay, getTrackerHistory } from "@/actions/trackerActions";
 import { TrackerPage } from "@/components/dashboard/tracker/TrackerPage";
 import { getQueryClient } from "@/lib/query-client";
@@ -30,6 +31,10 @@ export default async function TrackerRoute({
   const queryClient = getQueryClient();
   await Promise.all([
     queryClient.prefetchQuery({ queryKey: queryKeys.tracker.day(date), queryFn: () => getTrackerDay(date) }),
+    // The skill chips and picker on tasks.
+    tab === "day"
+      ? queryClient.prefetchQuery({ queryKey: queryKeys.skills.list(), queryFn: () => getSkillCard() })
+      : null,
     tab === "day"
       ? queryClient.prefetchQuery({ queryKey: queryKeys.tracker.backlog(), queryFn: () => getTrackerBacklog() })
       : null,

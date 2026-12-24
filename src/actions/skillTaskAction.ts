@@ -5,10 +5,12 @@ import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { skillTask, timeLog } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
-import { getOwnedSkill } from "@/lib/ownership";
+import { getOwnedSkill, NotFoundError } from "@/lib/ownership";
 import { recomputeSkillHours } from "@/lib/skill-hours";
-import { parseInput, tryParseInput, zId, zOptionalText, zText } from "@/lib/validation";
+import { getOwnedSkillTags } from "@/lib/skill-tags";
+import { parseInput, tryParseInput, zId, zOptionalText, zSkillTag, zText } from "@/lib/validation";
 import {
+  MAX_SKILL_TAGS,
   TASK_STATUSES,
   type NewSkillTask,
   type SkillTask,
@@ -18,8 +20,8 @@ import {
 
 const taskStatus = z.enum(TASK_STATUSES);
 const zTags = z
-  .array(z.string().trim().min(1).max(50))
-  .max(10)
+  .array(zSkillTag)
+  .max(MAX_SKILL_TAGS)
   .transform((tags) => [...new Set(tags)]);
 
 const newTaskInput = z.object({
@@ -67,6 +69,15 @@ function toTask(t: TaskRow, minutes = 0): SkillTask {
   };
 }
 
+const UNKNOWN_TAG = { success: false, error: "That tag isn't on this skill's list any more" } as const;
+
+/** Tasks can only carry tags from their skill's list. */
+async function tagsAllowed(tags: string[], skillId: string, userId: string) {
+  if (tags.length === 0) return true;
+  const allowed = new Set((await getOwnedSkillTags(skillId, userId)).map((t) => t.name));
+  return tags.every((t) => allowed.has(t));
+}
+
 /** All of a skill's tasks, newest first, each with its total logged minutes (one query). */
 export async function getSkillTasks(skillId: string): Promise<SkillTask[]> {
   const userId = await requireUser();
@@ -104,6 +115,7 @@ export async function addSkillTask(data: NewSkillTask): Promise<Result<{ task: S
     // The skill must belong to the caller (SEC-04).
     const skill = await getOwnedSkill(input.skillId, userId);
     if (!skill) return { success: false, error: "Skill not found" };
+    if (!(await tagsAllowed(input.tags, skill.id, userId))) return UNKNOWN_TAG;
 
     const [row] = await db
       .insert(skillTask)
@@ -136,6 +148,7 @@ export async function updateSkillTask(
   const p = input.patch;
 
   try {
+    if (p.tags && !(await tagsAllowed(p.tags, input.skillId, userId))) return UNKNOWN_TAG;
     const result = await db
       .update(skillTask)
       .set({
@@ -155,6 +168,7 @@ export async function updateSkillTask(
     if (result.rowCount === 0) return { success: false, error: "Task not found" };
     return { success: true };
   } catch (error) {
+    if (error instanceof NotFoundError) return { success: false, error: error.message };
     console.error("Failed to update task:", error);
     return { success: false, error: "Failed to update task. Please try again" };
   }

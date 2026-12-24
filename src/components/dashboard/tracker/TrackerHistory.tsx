@@ -1,9 +1,10 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { Lightbulb, NotebookPen } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, Well } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useDialMode } from "@/hooks/useDialMode";
 import { useNowMinute } from "@/hooks/useNowMinute";
@@ -12,13 +13,15 @@ import {
   DEFAULT_WINDOW_START,
   formatClock,
   minuteOfDay,
-  type ClockSegment,
   type DialMode,
 } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { formatMaybe, formatShortDate, mondayOf, shiftDate } from "@/lib/tracker";
+import { duration, ease } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { TRACKER_HISTORY_DAYS, type TrackerDaySummary } from "@/types/tracker";
+import { BAR_CELL, END_CELL, hourLabel, pos, ROW_GRID, segmentColor, span, type Axis, type DayLine, type UsualDay } from "./history-grid";
+import { BackToTop, HistoryStrip } from "./HistoryStrip";
 
 /** Weeks shown at first, and added by "Show older weeks". */
 const WEEKS_PAGE = 4;
@@ -28,20 +31,6 @@ const USUAL_DAYS = 14;
 const USUAL_BIN = 30;
 /** Share of the planned time that counts as a full day (mini bar turns green). */
 const GOOD_DAY = 0.85;
-
-/** Label column · bar · total column; on phones the bar drops under the label and total. */
-const ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:grid-cols-[7rem_minmax(0,1fr)_7.5rem]";
-const BAR_CELL = "order-last col-span-2 sm:order-none sm:col-span-1 sm:col-start-2 sm:row-start-1";
-const END_CELL = "justify-self-end sm:col-start-3 sm:row-start-1";
-
-interface DayLine {
-  date: string;
-  day: TrackerDaySummary | null;
-  /** Logged time only, where it happened. */
-  segments: ClockSegment[];
-  window: { from: number; to: number } | null;
-}
 
 interface Week {
   monday: string;
@@ -53,6 +42,7 @@ interface Week {
  * the window set for the day, the marks are logged time (green = a finished
  * task, brand = still open, amber = outside the window). Newest first, grouped
  * by week. A row opens to show the day's tasks, its note and a link to the day.
+ * "A usual day" and the hours stay on top while scrolling (`HistoryStrip`).
  */
 export function TrackerHistory({
   days,
@@ -69,7 +59,7 @@ export function TrackerHistory({
   const [mode] = useDialMode();
   const nowMinute = useNowMinute();
 
-  const { weeks, axis, usual } = useMemo(() => buildHistory(days, today), [days, today]);
+  const { weeks, lines, axis, usual } = useMemo(() => buildHistory(days, today), [days, today]);
 
   if (weeks.length === 0) {
     return (
@@ -89,6 +79,7 @@ export function TrackerHistory({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-muted-foreground">
           When you worked, day by day. The lighter band is the window you set for the day. Open a day to see its tasks.
+          {usual && ` Your busiest hours are ${hourLabel(usual.peakFrom, mode)} to ${hourLabel(usual.peakFrom + 180, mode)}.`}
         </p>
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
           <LegendItem className="bg-success">Finished task</LegendItem>
@@ -97,56 +88,15 @@ export function TrackerHistory({
         </ul>
       </div>
 
-      <Card className="gap-1">
-        {usual && (
-          <Well className={cn(ROW_GRID, "px-3.5 py-3")}>
-            <div>
-              <div className="text-[13px] font-medium text-foreground">A usual day</div>
-              <div className="text-[11px] text-subtle-foreground">last {USUAL_DAYS} days</div>
-            </div>
-            <div className={cn(BAR_CELL, "flex h-7 items-end gap-px")} aria-hidden>
-              {usual.bins.map((v, i) => (
-                <div
-                  key={i}
-                  className="min-h-px flex-1 rounded-t-[2px] bg-brand"
-                  style={{ height: `${Math.max(v * 100, 4)}%`, opacity: 0.3 + v * 0.7 }}
-                />
-              ))}
-            </div>
-            <p className={cn(END_CELL, "text-right text-xs text-muted-foreground")}>
-              Most work
-              <br />
-              <span className="text-foreground">
-                {hourLabel(usual.peakFrom, mode)} to {hourLabel(usual.peakFrom + 180, mode)}
-              </span>
-            </p>
-          </Well>
-        )}
-
-        <div className={cn(ROW_GRID, "px-3.5 pt-2")}>
-          <span className="hidden sm:block" />
-          <div className={cn(BAR_CELL, "tabular relative h-4 text-[11px] text-subtle-foreground")} aria-hidden>
-            {axis.ticks.map((t) => (
-              <span
-                key={t}
-                className="absolute whitespace-nowrap"
-                style={{
-                  left: `${pos(t, axis)}%`,
-                  transform: t === axis.from ? undefined : t === axis.to ? "translateX(-100%)" : "translateX(-50%)",
-                }}
-              >
-                {hourLabel(t, mode)}
-              </span>
-            ))}
-          </div>
-          <span className="hidden text-right text-[11px] text-subtle-foreground sm:block">logged / plan</span>
-        </div>
-
-        <div className="pb-1.5">
-          {visible.map((w) => (
+      <Card className="relative gap-0">
+        <HistoryStrip lines={lines} usual={usual} axis={axis} mode={mode} today={today} />
+        <HourLines axis={axis} />
+        <div className="relative pb-1.5">
+          {visible.map((w, i) => (
             <WeekGroup
               key={w.monday}
               week={w}
+              delay={(i % WEEKS_PAGE) * 7}
               thisMonday={thisMonday}
               today={today}
               axis={axis}
@@ -169,6 +119,22 @@ export function TrackerHistory({
           <span>That&apos;s everything from the last {Math.round(TRACKER_HISTORY_DAYS / 7)} weeks.</span>
         )}
       </div>
+      <BackToTop />
+    </div>
+  );
+}
+
+/** Faint hour lines behind every row, at the strip's labels. */
+function HourLines({ axis }: { axis: Axis }) {
+  return (
+    <div className={cn(ROW_GRID, "pointer-events-none absolute inset-x-0 top-24 bottom-0 items-stretch px-5")} aria-hidden>
+      <div className={cn(BAR_CELL, "relative")}>
+        {axis.ticks
+          .filter((t) => t > axis.from && t < axis.to)
+          .map((t) => (
+            <span key={t} className="absolute inset-y-0 w-px bg-foreground/6" style={{ left: `${pos(t, axis)}%` }} />
+          ))}
+      </div>
     </div>
   );
 }
@@ -184,6 +150,7 @@ function LegendItem({ className, children }: { className: string; children: Reac
 
 function WeekGroup({
   week,
+  delay,
   thisMonday,
   today,
   axis,
@@ -194,6 +161,8 @@ function WeekGroup({
   onOpenDay,
 }: {
   week: Week;
+  /** Rows above this week in the batch that loaded with it; its bars draw in after theirs. */
+  delay: number;
   thisMonday: string;
   today: string;
   axis: Axis;
@@ -224,16 +193,17 @@ function WeekGroup({
         <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         <span className="tabular text-xs text-muted-foreground">
           {formatMaybe(minutes, "0m")}
-          {week.monday === thisMonday && <span className="font-sans"> so far</span>}
+          {week.monday === thisMonday && <span className="ml-1 font-sans">so far</span>}
         </span>
         {notes.length > 0 && <span className="text-xs text-subtle-foreground">{notes.join(", ")}</span>}
         <span className="min-w-6 flex-1 self-center border-t border-border" aria-hidden />
       </div>
       <ul>
-        {week.days.map((d) => (
-          <li key={d.date}>
+        {week.days.map((d, i) => (
+          <li key={d.date} data-day={d.date} className="group/day">
             <DayRow
               line={d}
+              delay={delay + i}
               isToday={d.date === today}
               axis={axis}
               mode={mode}
@@ -251,6 +221,7 @@ function WeekGroup({
 
 function DayRow({
   line,
+  delay,
   isToday,
   axis,
   mode,
@@ -260,6 +231,7 @@ function DayRow({
   onOpenDay,
 }: {
   line: DayLine;
+  delay: number;
   isToday: boolean;
   axis: Axis;
   mode: DialMode;
@@ -268,15 +240,17 @@ function DayRow({
   onToggle: () => void;
   onOpenDay: () => void;
 }) {
+  // The task pointed at in the open day: its marks stand out in the bar.
+  const [hot, setHot] = useState<number | null>(null);
   const d = line.day;
   const label = isToday ? "Today" : formatShortDate(line.date);
   const detailId = `history-${line.date}`;
 
   if (!d || d.total === 0) {
     return (
-      <div className={cn(ROW_GRID, "px-3.5 py-1.5")}>
+      <div className={cn(ROW_GRID, "rounded-xl px-3.5 py-1.5 transition-colors group-data-reading/day:bg-foreground/4")}>
         <span className="text-[13px] text-subtle-foreground">{label}</span>
-        <div className={cn(BAR_CELL, "h-6 rounded-md bg-surface-2/50")} aria-hidden />
+        <div className={cn(BAR_CELL, "h-6 rounded-md bg-foreground/2")} aria-hidden />
         <span className={cn(END_CELL, "text-[13px] text-subtle-foreground")}>off</span>
       </div>
     );
@@ -295,18 +269,20 @@ function DayRow({
         aria-label={`${label}: ${formatMaybe(d.actualMinutes, "nothing")} logged${plan > 0 ? ` of ${formatDuration(plan)}` : ""}`}
         className={cn(
           ROW_GRID,
-          "w-full rounded-xl px-3.5 py-1.5 text-left outline-none transition-colors hover:bg-surface-2/70 focus-visible:ring-[3px] focus-visible:ring-ring",
-          open && "bg-surface-2"
+          "w-full rounded-xl px-3.5 py-1.5 text-left outline-none transition-colors group-data-reading/day:bg-foreground/4 hover:bg-foreground/4 focus-visible:ring-[3px] focus-visible:ring-ring",
+          open && "bg-foreground/5"
         )}
       >
-        <span className={cn("flex items-center gap-1.5 text-[13px]", isToday ? "text-foreground" : "text-muted-foreground")}>
+        <span className={cn("flex items-center gap-1.5 text-[13px] transition-colors group-hover/day:text-foreground group-data-reading/day:text-foreground",
+            isToday ? "text-foreground" : "text-muted-foreground"
+          )}>
           {label}
           {d.learned && <Lightbulb className="size-3 text-chart-3" aria-label="Has a note" />}
         </span>
-        <span className={cn(BAR_CELL, "relative block h-6 overflow-hidden rounded-md bg-surface-2")} aria-hidden>
+        <span className={cn(BAR_CELL, "relative block h-6 overflow-hidden rounded-md bg-foreground/4")} aria-hidden>
           {line.window && (
             <span
-              className="absolute inset-y-0 rounded-[4px] bg-surface-3"
+              className="absolute inset-y-0 rounded-[4px] bg-foreground/6"
               style={{ left: `${pos(line.window.from, axis)}%`, width: `${span(line.window.from, line.window.to, axis)}%` }}
             />
           )}
@@ -314,10 +290,16 @@ function DayRow({
             <span
               key={i}
               className={cn(
-                "absolute inset-y-[5px] min-w-[2px] rounded-[3px]",
-                s.over ? "bg-warning" : s.done ? "bg-success" : "bg-brand"
+                "history-bar absolute min-w-[2px] rounded-[3px] transition-[opacity,top,bottom] duration-200",
+                hot !== null && s.task === hot ? "inset-y-0.5" : "inset-y-[5px]",
+                hot !== null && s.task !== hot && "opacity-25",
+                segmentColor(s)
               )}
-              style={{ left: `${pos(s.from, axis)}%`, width: `${span(s.from, s.to, axis)}%` }}
+              style={{
+                left: `${pos(s.from, axis)}%`,
+                width: `${span(s.from, s.to, axis)}%`,
+                animationDelay: `${delay * 20}ms`,
+              }}
             />
           ))}
           {nowMinute !== null && nowMinute >= axis.from && nowMinute <= axis.to && (
@@ -334,39 +316,55 @@ function DayRow({
           </span>
         </span>
       </button>
-      {open && <DayDetail id={detailId} day={d} mode={mode} isToday={isToday} onOpenDay={onOpenDay} />}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            id={detailId}
+            data-day-detail
+            className="overflow-hidden"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: duration.base, ease: ease.out }}
+          >
+            <DayDetail day={d} mode={mode} isToday={isToday} onOpenDay={onOpenDay} onPoint={setHot} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
 
 function DayDetail({
-  id,
   day,
   mode,
   isToday,
   onOpenDay,
+  onPoint,
 }: {
-  id: string;
   day: TrackerDaySummary;
   mode: DialMode;
   isToday: boolean;
   onOpenDay: () => void;
+  /** The task under the pointer, by its place in the day; null when it leaves. */
+  onPoint: (task: number | null) => void;
 }) {
   // Each task at the time its first log started; tasks with no log go last.
   const rows = day.tasks
-    .map((t) => {
+    .map((t, task) => {
       const starts = t.logs.map((l) => minuteOfDay(l.loggedAt, day.date) - l.minutes);
-      return { ...t, at: starts.length > 0 ? Math.min(...starts) : null };
+      return { ...t, task, at: starts.length > 0 ? Math.min(...starts) : null };
     })
     .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
 
   return (
-    <div id={id} className="mx-3.5 mt-1 mb-3 rounded-xl border border-border bg-surface-2 px-3.5 py-3 sm:ml-[8.75rem]">
-      <ul className="space-y-0.5">
-        {rows.map((t, i) => (
+    <div className="mx-3.5 mt-1 mb-3 rounded-xl border border-border bg-surface-2 px-3.5 py-3 sm:ml-[8.75rem]">
+      <ul className="space-y-0.5" onPointerLeave={() => onPoint(null)}>
+        {rows.map((t) => (
           <li
-            key={i}
-            className="grid grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1 text-[13px] sm:grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_4rem_4rem]"
+            key={t.task}
+            onPointerEnter={() => onPoint(t.logs.length > 0 || (t.actualMinutes ?? 0) > 0 ? t.task : null)}
+            className="-mx-1.5 rounded-md px-1.5 transition-colors hover:bg-surface-3 grid grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1 text-[13px] sm:grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_4rem_4rem]"
           >
             <span className="tabular text-xs text-subtle-foreground">
               {t.at === null ? "—" : formatClock(t.at, mode)}
@@ -396,20 +394,12 @@ function DayDetail({
 /* Data                                                                       */
 /* -------------------------------------------------------------------------- */
 
-interface Axis {
-  from: number;
-  to: number;
-  ticks: number[];
-}
-
 const target = (d: TrackerDaySummary) => d.availableMinutes ?? d.plannedMinutes;
-const pos = (m: number, a: Axis) => ((Math.min(Math.max(m, a.from), a.to) - a.from) / (a.to - a.from)) * 100;
-const span = (from: number, to: number, a: Axis) => Math.max(pos(to, a) - pos(from, a), 0);
 
 function buildHistory(days: TrackerDaySummary[], today: string) {
   const byDate = new Map(days.map((d) => [d.date, d]));
   const planned = days.filter((d) => d.date <= today && d.total > 0).map((d) => d.date).sort();
-  if (planned.length === 0) return { weeks: [] as Week[], axis: makeAxis(7 * 60, 22 * 60), usual: null };
+  if (planned.length === 0) return { weeks: [] as Week[], lines: new Map<string, DayLine>(), axis: makeAxis(7 * 60, 22 * 60), usual: null };
 
   // Every day from the first planned one to today, newest first.
   const lines: DayLine[] = [];
@@ -471,7 +461,7 @@ function buildHistory(days: TrackerDaySummary[], today: string) {
     }
   }
   const max = Math.max(...bins);
-  let usual: { bins: number[]; peakFrom: number } | null = null;
+  let usual: UsualDay | null = null;
   if (max > 0) {
     // The three hours with the most logged time.
     const width = 180 / USUAL_BIN;
@@ -484,10 +474,15 @@ function buildHistory(days: TrackerDaySummary[], today: string) {
         bestAt = b;
       }
     }
-    usual = { bins: bins.map((v) => v / max), peakFrom: axis.from + bestAt * USUAL_BIN };
+    const worked = lines.flatMap((l) => (l.date >= since && l.date < today && l.day?.actualMinutes ? [l.day.actualMinutes] : []));
+    usual = {
+      bins: bins.map((v) => v / max),
+      peakFrom: axis.from + bestAt * USUAL_BIN,
+      minutes: worked.length > 0 ? worked.reduce((a, v) => a + v, 0) / worked.length : null,
+    };
   }
 
-  return { weeks, axis, usual };
+  return { weeks, lines: new Map(lines.map((l) => [l.date, l])), axis, usual };
 }
 
 function makeAxis(from: number, to: number): Axis {
@@ -495,15 +490,6 @@ function makeAxis(from: number, to: number): Axis {
   const ticks: number[] = [];
   for (let t = from; t <= to; t += step) ticks.push(t);
   return { from, to, ticks };
-}
-
-/** "7 am" / "1 pm" on the 12h dial, "07:00" on the 24h one. */
-function hourLabel(minute: number, mode: DialMode): string {
-  if (mode === "24h") return formatClock(minute, mode);
-  const h = Math.floor((((minute % 1440) + 1440) % 1440) / 60);
-  const m = (((minute % 60) + 60) % 60);
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h >= 12 ? "pm" : "am"}`;
 }
 
 const weekday = (key: string, style: "short" | "long") =>

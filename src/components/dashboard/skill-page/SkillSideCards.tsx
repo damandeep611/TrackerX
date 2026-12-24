@@ -1,13 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BarChart3, Tag } from "lucide-react";
-import { Card, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { BarChart3, Pencil, Tag } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardAction, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import { ProgressBar } from "@/components/ui/metric";
 import { formatDuration } from "@/lib/duration";
 import { formatHours, type SkillInsights } from "@/lib/insights";
 import { cn } from "@/lib/utils";
-import type { SkillTask } from "@/types/skillDashboardTypes";
+import type { SkillLinkedTime, SkillTask } from "@/types/skillDashboardTypes";
 
 /** Hours in each of the last 8 weekly blocks; this week in the skill's colour. */
 export function WeeksCard({ insights, color }: { insights: SkillInsights; color: string }) {
@@ -54,9 +55,20 @@ export function WeeksCard({ insights, color }: { insights: SkillInsights; color:
   );
 }
 
-/** Logged time split by tag (a task's time is shared evenly across its tags). */
-export function TagsCard({ tasks, color }: { tasks: SkillTask[]; color: string }) {
-  const rows = timeByTag(tasks);
+/** Logged time split by tag (a task's time is shared evenly across its tags), linked Today time included. */
+export function TagsCard({
+  tasks,
+  linked,
+  color,
+  onEdit,
+}: {
+  tasks: SkillTask[];
+  linked: SkillLinkedTime[];
+  color: string;
+  /** Opens the tag editor. */
+  onEdit: () => void;
+}) {
+  const rows = timeByTag(tasks, linked);
   const max = Math.max(...rows.map((r) => r.minutes), 0);
   const total = rows.reduce((a, r) => a + r.minutes, 0);
   if (rows.length === 0) return null;
@@ -68,6 +80,11 @@ export function TagsCard({ tasks, color }: { tasks: SkillTask[]; color: string }
           <Tag />
           Time by tag
         </CardTitle>
+        <CardAction>
+          <Button size="icon-xs" variant="ghost" aria-label="Edit tags" title="Edit tags" onClick={onEdit}>
+            <Pencil />
+          </Button>
+        </CardAction>
       </CardHeader>
       <Well className="space-y-2.5 py-3">
         {rows.map((r) => (
@@ -88,13 +105,14 @@ export function TagsCard({ tasks, color }: { tasks: SkillTask[]; color: string }
   );
 }
 
-function timeByTag(tasks: SkillTask[]) {
+function timeByTag(tasks: SkillTask[], linked: SkillLinkedTime[]) {
   const totals = new Map<string, number>();
   for (const t of tasks) {
     if (!t.minutes) continue;
     const tags = t.tags.length ? t.tags : ["Untagged"];
     for (const tag of tags) totals.set(tag, (totals.get(tag) ?? 0) + t.minutes / tags.length);
   }
+  for (const l of linked) totals.set(l.tag ?? "Untagged", (totals.get(l.tag ?? "Untagged") ?? 0) + l.minutes);
   const sorted = [...totals].sort((a, b) => b[1] - a[1]);
   const top = sorted.slice(0, 4).map(([label, minutes]) => ({ label, minutes }));
   const rest = sorted.slice(4).reduce((a, [, m]) => a + m, 0);
@@ -110,16 +128,27 @@ const SHADES = [1, 0.7, 0.5, 0.34, 0.22];
  */
 export function HoursSplit({
   tasks,
+  linked,
   color,
   className,
   children,
 }: {
   tasks: SkillTask[];
+  /** Today tasks linked to the skill, listed beside its own tasks (same title = one part). */
+  linked: SkillLinkedTime[];
   color: string;
   className?: string;
   children?: ReactNode;
 }) {
-  const withTime = tasks.filter((t) => t.minutes > 0).sort((a, b) => b.minutes - a.minutes);
+  const byTitle = new Map<string, { id: string; title: string; minutes: number }>();
+  for (const t of [...tasks, ...linked]) {
+    if (t.minutes <= 0) continue;
+    const id = t.title.trim().toLowerCase();
+    const row = byTitle.get(id);
+    if (row) row.minutes += t.minutes;
+    else byTitle.set(id, { id, title: t.title, minutes: t.minutes });
+  }
+  const withTime = [...byTitle.values()].sort((a, b) => b.minutes - a.minutes);
   if (withTime.length === 0) return null;
   const top = withTime.slice(0, withTime.length > 5 ? 4 : 5);
   const rest = withTime.slice(top.length);

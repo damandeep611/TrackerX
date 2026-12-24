@@ -26,6 +26,8 @@ export const skillCard = pgTable("skillcard", {
   skillColor: text("skill-color").notNull(),
   // Key from lib/item-icons.ts; null = guess from name/category.
   icon: text("icon"),
+  // The skill's tag list, in order (max MAX_SKILL_TAGS). Null = never set: the tags its tasks use (lib/skill-tags.ts).
+  tags: text("tags").array(),
   // Unique per user (see skillcard_user_slug_uq), not globally.
   slug: text("slug").notNull(),
   description: text("description"),

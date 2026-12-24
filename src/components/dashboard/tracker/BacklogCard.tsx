@@ -12,6 +12,7 @@ import { daysBetween, splitTitleTime } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import { MAX_TRACKER_TITLE_LENGTH, type BacklogItem, type TrackerBacklogActions } from "@/types/tracker";
 import { DurationField, InlineText } from "./fields";
+import { SkillChip } from "./SkillLink";
 
 /** From this age on, the chip turns amber: it has waited a while. */
 export const BACKLOG_OLD_DAYS = 7;
@@ -93,8 +94,8 @@ export function BacklogPanel({
                         aria-label={`Select ${item.title}`}
                         className="mt-[7px] data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-brand-foreground dark:data-[state=checked]:bg-brand"
                       />
-                      <div className="flex min-w-0 flex-1 items-start gap-2 py-[3px]">
-                        <span className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-1 items-start gap-2 py-[3px] max-sm:flex-wrap max-sm:gap-y-1">
+                        <span className="min-w-0 flex-1 max-sm:basis-full">
                           <InlineText
                             value={item.title}
                             onCommit={(title) => actions.update(item.id, { title })}
@@ -106,6 +107,14 @@ export function BacklogPanel({
                             className="text-[13px] leading-[19px] text-foreground"
                           />
                         </span>
+                        <SkillChip
+                          value={item}
+                          onChange={(link) => actions.update(item.id, link)}
+                          readOnly={readOnly}
+                          showEmpty
+                          title={item.title}
+                          emptyClassName="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 sm:data-[state=open]:opacity-100"
+                        />
                         <span
                           title={age === 0 ? "Added today" : `In the backlog for ${age} day${age === 1 ? "" : "s"}`}
                           className={cn(

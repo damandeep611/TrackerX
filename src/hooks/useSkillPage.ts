@@ -7,11 +7,12 @@ import {
   getSkillTasks,
   updateSkillTask,
 } from "@/actions/skillTaskAction";
-import { getSkillInsights, getSkillSessions, getTagSuggestions } from "@/actions/skillInsightsAction";
+import { getSkillInsights, getSkillLinkedTime, getSkillSessions } from "@/actions/skillInsightsAction";
+import { getSkillTags, saveSkillTags } from "@/actions/skillTagAction";
 import { createTimeLog, deleteTimeLog } from "@/actions/timeLogAction";
 import { queryKeys } from "@/lib/query-keys";
 import { localDateKey } from "@/lib/duration";
-import type { NewSkillTask, SkillTask, SkillTaskPatch } from "@/types/skillDashboardTypes";
+import type { NewSkillTask, SkillTagUse, SkillTask, SkillTaskPatch } from "@/types/skillDashboardTypes";
 
 /**
  * Data + mutations for the skill page. Tasks live in React Query
@@ -44,11 +45,40 @@ export function useSkillSessions(skillId: string, enabled = true) {
   });
 }
 
-export function useTagSuggestions(skillId: string) {
+/** The skill's tag list, each tag with how many tasks use it. */
+export function useSkillTags(skillId: string) {
   return useQuery({
-    queryKey: queryKeys.skills.tagSuggestions(skillId),
-    queryFn: () => getTagSuggestions(skillId),
-    staleTime: 5 * 60 * 1000,
+    queryKey: queryKeys.skills.tags(skillId),
+    queryFn: () => getSkillTags(skillId),
+  });
+}
+
+/** Time from Today tasks linked to the skill, per title and tag. */
+export function useSkillLinkedTime(skillId: string) {
+  return useQuery({
+    queryKey: queryKeys.skills.linked(skillId),
+    queryFn: () => getSkillLinkedTime(skillId),
+  });
+}
+
+/** Save the whole tag list. Tasks here and on Today follow renames, so everything showing tags refetches. */
+export function useSaveSkillTags(skillId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (tags: { name: string; from: string[] }[]) => unwrap(saveSkillTags({ skillId, tags })),
+    onSuccess: (_r, tags) => {
+      queryClient.setQueryData<SkillTagUse[]>(queryKeys.skills.tags(skillId), (old) =>
+        tags.map((t) => ({
+          name: t.name,
+          uses: (old ?? []).filter((o) => t.from.includes(o.name)).reduce((s, o) => s + o.uses, 0),
+        }))
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.skills.detail(skillId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.skills.list() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tracker.all });
+    },
   });
 }
 
@@ -115,7 +145,7 @@ export function useAddTask(skillId: string) {
     },
     onError: (_err, _input, ctx) => cache.restore(ctx?.previous),
     onSettled: () => {
-      cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tagSuggestions(skillId) });
+      cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tags(skillId) });
       cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.insights(skillId) });
     },
   });
@@ -138,7 +168,7 @@ export function useUpdateTask(skillId: string) {
     onError: (_err, _vars, ctx) => cache.restore(ctx?.previous),
     onSettled: (_d, _e, { patch }) => {
       if (patch.tags) {
-        cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tagSuggestions(skillId) });
+        cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tags(skillId) });
       }
       // The Sessions tab shows task titles.
       if (patch.title) cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.sessions(skillId) });
@@ -158,7 +188,7 @@ export function useDeleteTask(skillId: string) {
     onError: (_err, _id, ctx) => cache.restore(ctx?.previous),
     onSettled: () => {
       cache.invalidateTime(); // the task's logged time is gone too
-      cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tagSuggestions(skillId) });
+      cache.queryClient.invalidateQueries({ queryKey: queryKeys.skills.tags(skillId) });
     },
   });
 }

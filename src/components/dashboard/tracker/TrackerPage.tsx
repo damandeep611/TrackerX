@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,9 @@ import {
   useTrackerDay,
   useTrackerHistory,
 } from "@/hooks/useTracker";
+import { useSkillCards } from "@/hooks/useSkills";
+import type { SkillOption } from "@/types/tracker";
+import { SkillOptionsProvider } from "./SkillLink";
 import { TrackerSkeleton } from "./TrackerSkeleton";
 import { TrackerView, type TrackerTab } from "./TrackerView";
 
@@ -41,6 +45,20 @@ export function TrackerPage({
   const actions = useTrackerActions(date);
   const backlogQuery = useTrackerBacklog();
   const backlogActions = useBacklogActions(date);
+  const { data: skillCards } = useSkillCards();
+  const skills = useMemo<SkillOption[]>(
+    () =>
+      (skillCards ?? []).map((s) => ({
+        id: s.id,
+        name: s.skillName,
+        slug: s.slug,
+        category: s.category,
+        color: s.skillColor,
+        icon: s.icon,
+        tags: s.tags,
+      })),
+    [skillCards]
+  );
 
   const syncUrl = (nextDate: string, nextTab: TrackerTab) => {
     const params = new URLSearchParams();
@@ -72,20 +90,22 @@ export function TrackerPage({
   }
 
   return (
-    <TrackerView
-      today={today}
-      day={dayQuery.data.day}
-      carryIn={dayQuery.data.carryIn}
-      history={historyQuery.data ?? []}
-      loading={dayQuery.isPlaceholderData}
-      historyLoading={tab === "history" && !historyQuery.data}
-      actions={actions}
-      backlog={backlogQuery.data ?? []}
-      backlogActions={backlogActions}
-      autoFocusAdd={focusAdd}
-      tab={tab}
-      onTab={(t) => syncUrl(date, t)}
-      onNavigate={(d) => syncUrl(d, tab)}
-    />
+    <SkillOptionsProvider skills={skills}>
+      <TrackerView
+        today={today}
+        day={dayQuery.data.day}
+        carryIn={dayQuery.data.carryIn}
+        history={historyQuery.data ?? []}
+        loading={dayQuery.isPlaceholderData}
+        historyLoading={tab === "history" && !historyQuery.data}
+        actions={actions}
+        backlog={backlogQuery.data ?? []}
+        backlogActions={backlogActions}
+        autoFocusAdd={focusAdd}
+        tab={tab}
+        onTab={(t) => syncUrl(date, t)}
+        onNavigate={(d) => syncUrl(d, tab)}
+      />
+    </SkillOptionsProvider>
   );
 }

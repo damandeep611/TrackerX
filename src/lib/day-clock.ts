@@ -12,6 +12,8 @@ export type ClockSegment = {
   /** Logged time that belongs to a finished task (planned time is never done). */
   done: boolean;
   over: boolean;
+  /** Which of the given tasks this is (its index). */
+  task: number;
 };
 
 /** Minutes from the day's local midnight to an ISO timestamp (can be < 0 or ≥ 1440). */
@@ -61,30 +63,30 @@ export function buildClockSegments(
   available: number | null,
   { dayDate, nowMinute }: { dayDate: string; nowMinute: number | null }
 ): ClockSegment[] {
-  type Raw = Interval & { kind: "logged" | "planned"; done: boolean };
+  type Raw = Interval & { kind: "logged" | "planned"; done: boolean; task: number };
   const raw: Raw[] = [];
   const taken: Interval[] = [];
 
   // 1. Logs, newest first, so the newest keeps its end time.
-  const placed: Array<{ end: number; minutes: number; done: boolean }> = [];
-  const unplaced: Array<{ minutes: number; done: boolean }> = [];
-  for (const t of tasks) {
+  const placed: Array<{ end: number; minutes: number; done: boolean; task: number }> = [];
+  const unplaced: Array<{ minutes: number; done: boolean; task: number }> = [];
+  for (const [task, t] of tasks.entries()) {
     let sum = 0;
     for (const log of t.logs) {
       const end = minuteOfDay(log.loggedAt, dayDate);
       if (end < -1440 || end > 2880) continue; // entered on a far-off day: treat as unplaced
-      placed.push({ end, minutes: log.minutes, done: t.done });
+      placed.push({ end, minutes: log.minutes, done: t.done, task });
       sum += log.minutes;
     }
     const rest = (t.actualMinutes ?? 0) - sum;
-    if (rest > 0) unplaced.push({ minutes: rest, done: t.done });
+    if (rest > 0) unplaced.push({ minutes: rest, done: t.done, task });
   }
   placed.sort((a, b) => b.end - a.end);
   let cursor = Infinity;
   for (const p of placed) {
     const to = Math.min(p.end, cursor);
     const from = to - p.minutes;
-    raw.push({ from, to, kind: "logged", done: p.done });
+    raw.push({ from, to, kind: "logged", done: p.done, task: p.task });
     taken.push({ from, to });
     cursor = from;
   }
@@ -92,7 +94,7 @@ export function buildClockSegments(
 
   // 2. Logged time with no timestamp.
   for (const u of unplaced) {
-    for (const piece of packAround(taken, start, u.minutes)) raw.push({ ...piece, kind: "logged", done: u.done });
+    for (const piece of packAround(taken, start, u.minutes)) raw.push({ ...piece, kind: "logged", done: u.done, task: u.task });
   }
 
   // 3. Planned work.
@@ -102,11 +104,11 @@ export function buildClockSegments(
     const effectiveNow = windowEnd > 1440 && nowMinute < start ? nowMinute + 1440 : nowMinute;
     plannedFrom = Math.max(start, effectiveNow);
   }
-  for (const t of tasks) {
+  for (const [task, t] of tasks.entries()) {
     if (t.done) continue;
     const rest = Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
     if (rest > 0) {
-      for (const piece of packAround(taken, plannedFrom, rest)) raw.push({ ...piece, kind: "planned", done: false });
+      for (const piece of packAround(taken, plannedFrom, rest)) raw.push({ ...piece, kind: "planned", done: false, task });
     }
   }
 

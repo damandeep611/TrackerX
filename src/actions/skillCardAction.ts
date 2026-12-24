@@ -1,11 +1,14 @@
 "use server";
 import { db } from "@/db/drizzle";
-import { skillCard, timeLog } from "@/db/schema/schema";
+import { skillCard } from "@/db/schema/schema";
 import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { requireUser } from "@/lib/require-user";
-import { parseInput, zId, zOptionalText, zText } from "@/lib/validation";
+import { getTagUses, resolveTags } from "@/lib/skill-tags";
+import { skillTime } from "@/lib/skill-time";
+import { parseInput, zId, zOptionalText, zSkillTag, zText } from "@/lib/validation";
+import { MAX_SKILL_TAGS } from "@/types/skillDashboardTypes";
 import { ITEM_ICON_KEYS } from "@/lib/item-icons";
 
 const zColor = z.string().regex(/^#[0-9a-fA-F]{3,8}$/, "Invalid color");
@@ -18,6 +21,11 @@ const skillCardInput = z.object({
   skillColor: zColor,
   icon: zIcon.optional(),
   description: zOptionalText(1000),
+  tags: z
+    .array(zSkillTag)
+    .max(MAX_SKILL_TAGS)
+    .refine((t) => new Set(t.map((x) => x.toLowerCase())).size === t.length, "Two tags have the same name")
+    .default([]),
 });
 
 const appearanceInput = z.object({ id: zId, skillColor: zColor, icon: zIcon });
@@ -48,29 +56,33 @@ async function generateSlug(skillName: string, userId: string): Promise<string> 
 export async function getSkillCard() {
   const userId = await requireUser();
 
-  // One query: per-skill minute totals joined onto the user's skills (PERF-01).
+  // Per-skill minute totals (own logs + linked Today tasks) joined onto the user's skills (PERF-01).
+  const time = skillTime(userId);
   const totals = db
     .select({
-      skillId: timeLog.skill_id,
-      minutes: sql<number>`sum(${timeLog.minutes})`.as("minutes"),
+      skillId: time.skillId,
+      minutes: sql<number>`sum(${time.minutes})`.as("total_minutes"),
     })
-    .from(timeLog)
-    .where(eq(timeLog.user_id, userId))
-    .groupBy(timeLog.skill_id)
+    .from(time)
+    .groupBy(time.skillId)
     .as("totals");
 
-  const rows = await db
-    .select({
-      ...getTableColumns(skillCard),
-      totalMinutes: sql<number>`coalesce(${totals.minutes}, 0)`.mapWith(Number),
-    })
-    .from(skillCard)
-    .leftJoin(totals, eq(totals.skillId, skillCard.id))
-    .where(eq(skillCard.userId, userId))
-    .orderBy(skillCard.createdAt);
+  const [rows, uses] = await Promise.all([
+    db
+      .select({
+        ...getTableColumns(skillCard),
+        totalMinutes: sql<number>`coalesce(${totals.minutes}, 0)`.mapWith(Number),
+      })
+      .from(skillCard)
+      .leftJoin(totals, eq(totals.skillId, skillCard.id))
+      .where(eq(skillCard.userId, userId))
+      .orderBy(skillCard.createdAt),
+    getTagUses(userId),
+  ]);
 
   return rows.map(({ totalMinutes, ...skill }) => ({
     ...skill,
+    tags: resolveTags(skill.tags, uses.get(skill.id)).map((t) => t.name),
     createdAt: skill.createdAt.toISOString(),
     currentHours: totalMinutes / 60,
   }));
@@ -84,6 +96,7 @@ export async function addSkillCard(data: {
   skillColor: string;
   icon?: string;
   description?: string;
+  tags?: string[];
 }) {
   const userId = await requireUser();
   const input = parseInput(skillCardInput, data);
@@ -98,6 +111,7 @@ export async function addSkillCard(data: {
     skillColor: input.skillColor,
     icon: input.icon ?? null,
     description: input.description,
+    tags: input.tags,
     createdAt: new Date(),
     slug,
     userId,

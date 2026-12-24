@@ -23,14 +23,10 @@ export function TaskEditDialog({
   task,
   onClose,
   onSave,
-  recentTags,
-  suggestedTags,
 }: {
   task: SkillTask;
   onClose: () => void;
   onSave: (patch: SkillTaskPatch) => void;
-  recentTags?: string[];
-  suggestedTags?: string[];
 }) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? "");
@@ -79,14 +75,8 @@ export function TaskEditDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="task-tags">Tags</Label>
-            <TagPicker
-              id="task-tags"
-              value={tags}
-              onChange={setTags}
-              recent={recentTags}
-              suggested={suggestedTags}
-            />
+            <Label>Tags</Label>
+            <TagPicker skillId={task.skill_id} value={tags} onChange={setTags} />
           </div>
           <div className="grid gap-2">
             <Label>Status</Label>

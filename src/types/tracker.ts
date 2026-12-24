@@ -38,6 +38,10 @@ export interface TrackerTask {
   carriedFrom: string | null;
   /** "Break into blocks" preset (first block, in minutes: one of `BLOCK_PRESETS`); null = none. */
   blockSize: number | null;
+  /** Skill this task's logged time counts toward; null = none. */
+  skillId: string | null;
+  /** One of that skill's tags. */
+  skillTag: string | null;
   /** Oldest first. */
   logs: TrackerTimeLog[];
 }
@@ -51,6 +55,9 @@ export interface TomorrowItem {
   carriedFrom: string | null;
   /** Moved here by "Close the day": the unfinished task it came from. */
   sourceTaskId: string | null;
+  /** The task's skill link, kept for the next day. */
+  skillId: string | null;
+  skillTag: string | null;
 }
 
 export interface TrackerDay {
@@ -114,7 +121,7 @@ export interface TrackerDaySummary {
 export type TrackerHistoryTask = Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "logs">;
 
 export type TrackerTaskPatch = Partial<
-  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize">
+  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize" | "skillId" | "skillTag">
 >;
 
 export type TrackerDayPatch = Partial<
@@ -123,6 +130,20 @@ export type TrackerDayPatch = Partial<
 
 export type TomorrowPatch = Partial<Pick<TomorrowItem, "title" | "estimateMinutes">>;
 
+/** A task's link to a skill, and optionally one of its tags. Always changed together. */
+export type SkillLink = Pick<TrackerTask, "skillId" | "skillTag">;
+
+/** A skill as the link picker and the task chips show it. */
+export interface SkillOption {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  color: string;
+  icon: string | null;
+  tags: string[];
+}
+
 /** A task with no day yet (the Backlog tab). */
 export interface BacklogItem {
   id: string;
@@ -130,9 +151,13 @@ export interface BacklogItem {
   estimateMinutes: number | null;
   /** When it was first planned ("YYYY-MM-DD"); the age chip counts from here. */
   addedOn: string;
+  /** Skill this task's logged time counts toward; null = none. */
+  skillId: string | null;
+  /** One of that skill's tags. */
+  skillTag: string | null;
 }
 
-export type BacklogPatch = Partial<Pick<BacklogItem, "title" | "estimateMinutes">>;
+export type BacklogPatch = Partial<Pick<BacklogItem, "title" | "estimateMinutes" | "skillId" | "skillTag">>;
 
 /** The Backlog tab's changes; `pull` moves items into the open day or its Tomorrow list. */
 export interface TrackerBacklogActions {
@@ -148,7 +173,7 @@ export interface TrackerBacklogActions {
  */
 export interface TrackerDayActions {
   updateDay: (patch: TrackerDayPatch) => void;
-  addTask: (input: { title: string; estimateMinutes: number | null }) => void;
+  addTask: (input: { title: string; estimateMinutes: number | null } & Partial<SkillLink>) => void;
   updateTask: (id: string, patch: TrackerTaskPatch) => void;
   /** Done panel: log `minutes` now (0 = none) and mark the task done. */
   completeTask: (id: string, minutes: number) => void;

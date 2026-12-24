@@ -7,8 +7,9 @@ import { trackerBacklog, trackerDays, trackerTaskLogs, trackerTasks, trackerTomo
 import { requireUser } from "@/lib/require-user";
 import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
 import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
+import { resolveSkillLink } from "@/lib/skill-tags";
 import { getUserNow, getUserToday } from "@/lib/user-today";
-import { parseInput, tryParseInput, zDateKey, zId, zOptionalText, zText } from "@/lib/validation";
+import { parseInput, tryParseInput, zDateKey, zId, zOptionalText, zSkillTag, zText } from "@/lib/validation";
 import {
   BLOCK_PRESETS,
   MAX_AVAILABLE_MINUTES,
@@ -19,6 +20,7 @@ import {
   MAX_TRACKER_TITLE_LENGTH,
   TRACKER_HISTORY_DAYS,
   type BacklogItem,
+  type SkillLink,
   type TomorrowItem,
   type TrackerCarryIn,
   type TrackerDayData,
@@ -38,6 +40,8 @@ const CARRY_IN_LOOKBACK_DAYS = 14;
 
 const zMinutes = z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES).nullable();
 const zTitle = zText(MAX_TRACKER_TITLE_LENGTH);
+/** A skill link: always sent together, checked with `resolveSkillLink`. */
+const zLink = { skillId: zId.nullable().optional(), skillTag: zSkillTag.nullable().optional() };
 
 const taskCols = {
   id: trackerTasks.id,
@@ -48,6 +52,8 @@ const taskCols = {
   carry: trackerTasks.carry,
   carriedFrom: trackerTasks.carriedFrom,
   blockSize: trackerTasks.blockSize,
+  skillId: trackerTasks.skillId,
+  skillTag: trackerTasks.skillTag,
 };
 
 const tomorrowCols = {
@@ -56,7 +62,15 @@ const tomorrowCols = {
   estimateMinutes: trackerTomorrow.estimateMinutes,
   carriedFrom: trackerTomorrow.carriedFrom,
   sourceTaskId: trackerTomorrow.sourceTaskId,
+  skillId: trackerTomorrow.skillId,
+  skillTag: trackerTomorrow.skillTag,
 };
+
+/** Just the skill link of a row (null when it has none), to copy it onto another. */
+const linkOf = (row: SkillLink | undefined): SkillLink => ({
+  skillId: row?.skillId ?? null,
+  skillTag: row?.skillTag ?? null,
+});
 
 /** More time than the day can hold (see `dayLogCap`); the message goes to the toast. */
 class DayLimitError extends Error {}
@@ -377,6 +391,7 @@ const addTaskInput = z.object({
   done: z.boolean().optional(),
   carry: z.boolean().optional(),
   carriedFrom: zDateKey.nullable().optional(),
+  ...zLink,
   /** Insert at this index (Undo of a delete); appended when omitted. */
   index: z.number().int().min(0).max(MAX_TASKS_PER_DAY).optional(),
   /** Undo of a delete: the task's time logs, so the dial keeps their times. */
@@ -398,46 +413,50 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
 
-  return guard(() => db.transaction(async (tx) => {
-    await assertDayOpen(tx, dayId);
-    // Undo of a delete brings its time back: it must still fit in the day.
-    await assertDayRoom(tx, dayId, data.date, data.actualMinutes ?? 0);
-    const existing = await tx
-      .select({ id: trackerTasks.id })
-      .from(trackerTasks)
-      .where(eq(trackerTasks.dayId, dayId))
-      .orderBy(asc(trackerTasks.position));
-    if (existing.length >= MAX_TASKS_PER_DAY) return fail(`A day can hold up to ${MAX_TASKS_PER_DAY} tasks`);
+  return guard(async () => {
+    const link = await resolveSkillLink(userId, data.skillId, data.skillTag);
+    return db.transaction(async (tx) => {
+      await assertDayOpen(tx, dayId);
+      // Undo of a delete brings its time back: it must still fit in the day.
+      await assertDayRoom(tx, dayId, data.date, data.actualMinutes ?? 0);
+      const existing = await tx
+        .select({ id: trackerTasks.id })
+        .from(trackerTasks)
+        .where(eq(trackerTasks.dayId, dayId))
+        .orderBy(asc(trackerTasks.position));
+      if (existing.length >= MAX_TASKS_PER_DAY) return fail(`A day can hold up to ${MAX_TASKS_PER_DAY} tasks`);
 
-    const index = Math.min(data.index ?? existing.length, existing.length);
-    const [task] = await tx
-      .insert(trackerTasks)
-      .values({
-        dayId,
-        position: index,
-        title: data.title,
-        estimateMinutes: data.estimateMinutes ?? null,
-        actualMinutes: data.actualMinutes ?? null,
-        done: data.done ?? false,
-        carry: data.carry ?? true,
-        carriedFrom: data.carriedFrom ?? null,
-      })
-      .returning(taskCols);
+      const index = Math.min(data.index ?? existing.length, existing.length);
+      const [task] = await tx
+        .insert(trackerTasks)
+        .values({
+          dayId,
+          position: index,
+          title: data.title,
+          estimateMinutes: data.estimateMinutes ?? null,
+          actualMinutes: data.actualMinutes ?? null,
+          done: data.done ?? false,
+          carry: data.carry ?? true,
+          carriedFrom: data.carriedFrom ?? null,
+          ...link,
+        })
+        .returning(taskCols);
 
-    const logs = data.logs ?? [];
-    if (logs.length > 0) {
-      await tx.insert(trackerTaskLogs).values(
-        logs.map((l) => ({ taskId: task.id, minutes: l.minutes, loggedAt: new Date(l.loggedAt), fromDone: l.fromDone }))
-      );
-    }
+      const logs = data.logs ?? [];
+      if (logs.length > 0) {
+        await tx.insert(trackerTaskLogs).values(
+          logs.map((l) => ({ taskId: task.id, minutes: l.minutes, loggedAt: new Date(l.loggedAt), fromDone: l.fromDone }))
+        );
+      }
 
-    if (index < existing.length) {
-      const ids = existing.map((r) => r.id);
-      ids.splice(index, 0, task.id);
-      await writeOrder(tx, dayId, ids);
-    }
-    return { success: true as const, task: { ...task, logs } };
-  }));
+      if (index < existing.length) {
+        const ids = existing.map((r) => r.id);
+        ids.splice(index, 0, task.id);
+        await writeOrder(tx, dayId, ids);
+      }
+      return { success: true as const, task: { ...task, logs } };
+    });
+  });
 }
 
 const taskPatchInput = z.object({
@@ -455,6 +474,7 @@ const taskPatchInput = z.object({
         .refine((n) => (BLOCK_PRESETS as readonly number[]).includes(n))
         .nullable()
         .optional(),
+      ...zLink,
     })
     .strict(),
 });
@@ -496,6 +516,9 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
     const patch: Record<string, unknown> = Object.fromEntries(
       Object.entries(data.patch).filter(([, v]) => v !== undefined)
     );
+    if (data.patch.skillId !== undefined || data.patch.skillTag !== undefined) {
+      Object.assign(patch, await resolveSkillLink(userId, data.patch.skillId, data.patch.skillTag));
+    }
     if (Object.keys(patch).length > 0) {
       await db.transaction(async (tx) => {
         if (data.patch.actualMinutes !== undefined) await lockDay(tx, task.dayId);
@@ -713,6 +736,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
             carried: !!c || !!p.carriedFrom,
             origin: p.carriedFrom ?? c?.carriedFrom ?? null,
             blockSize: c?.blockSize ?? null,
+            ...linkOf(p.skillId ? p : c),
           };
         }),
         ...carryIn.carried.map((c) => ({
@@ -721,6 +745,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           carried: true,
           origin: c.carriedFrom,
           blockSize: c.blockSize,
+          ...linkOf(c),
         })),
       ];
       for (const c of candidates) {
@@ -735,6 +760,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           // Keep the first day across repeated carry-overs so "added N days ago" stays honest.
           carriedFrom: c.carried ? (c.origin ?? carryIn.fromDate) : null,
           blockSize: c.blockSize,
+          ...linkOf(c),
         });
       }
       if (rows.length > 0) await tx.insert(trackerTasks).values(rows);
@@ -783,6 +809,8 @@ export async function closeTrackerDay(input: z.input<typeof dateInput>): Promise
           estimateMinutes: trackerTasks.estimateMinutes,
           actualMinutes: trackerTasks.actualMinutes,
           carriedFrom: trackerTasks.carriedFrom,
+          skillId: trackerTasks.skillId,
+          skillTag: trackerTasks.skillTag,
         })
         .from(trackerTasks)
         .where(and(eq(trackerTasks.dayId, dayId), eq(trackerTasks.done, false), eq(trackerTasks.carry, true)))
@@ -809,6 +837,7 @@ export async function closeTrackerDay(input: z.input<typeof dateInput>): Promise
         estimateMinutes: carriedEstimate(t.estimateMinutes, t.actualMinutes),
         carriedFrom: t.carriedFrom ?? data.date,
         sourceTaskId: t.id,
+        ...linkOf(t),
       });
     }
     if (rows.length > 0) await tx.insert(trackerTomorrow).values(rows);
@@ -846,6 +875,8 @@ const backlogCols = {
   title: trackerBacklog.title,
   estimateMinutes: trackerBacklog.estimateMinutes,
   addedOn: trackerBacklog.addedOn,
+  skillId: trackerBacklog.skillId,
+  skillTag: trackerBacklog.skillTag,
 };
 
 /** The user's backlog, newest first. */
@@ -874,6 +905,7 @@ const addBacklogInput = z.object({
   estimateMinutes: zMinutes.optional(),
   /** Undo of a remove: keeps the item's age. Defaults to today. */
   addedOn: zDateKey.optional(),
+  ...zLink,
 });
 
 export async function addBacklogItem(input: z.input<typeof addBacklogInput>): Promise<Result<{ item: BacklogItem }>> {
@@ -882,21 +914,25 @@ export async function addBacklogItem(input: z.input<typeof addBacklogInput>): Pr
   if (!data) return fail(INVALID);
   if ((await backlogCount(userId)) >= MAX_BACKLOG_ITEMS) return fail(BACKLOG_FULL);
   const today = await todayKey();
-  const [item] = await db
-    .insert(trackerBacklog)
-    .values({
-      userId,
-      title: data.title,
-      estimateMinutes: data.estimateMinutes ?? null,
-      addedOn: data.addedOn && data.addedOn < today ? data.addedOn : today,
-    })
-    .returning(backlogCols);
-  return { success: true, item };
+  return guard(async () => {
+    const link = await resolveSkillLink(userId, data.skillId, data.skillTag);
+    const [item] = await db
+      .insert(trackerBacklog)
+      .values({
+        userId,
+        title: data.title,
+        estimateMinutes: data.estimateMinutes ?? null,
+        addedOn: data.addedOn && data.addedOn < today ? data.addedOn : today,
+        ...link,
+      })
+      .returning(backlogCols);
+    return { success: true, item };
+  });
 }
 
 const backlogPatchInput = z.object({
   id: zId,
-  patch: z.object({ title: zTitle.optional(), estimateMinutes: zMinutes.optional() }).strict(),
+  patch: z.object({ title: zTitle.optional(), estimateMinutes: zMinutes.optional(), ...zLink }).strict(),
 });
 
 export async function updateBacklogItem(input: z.input<typeof backlogPatchInput>): Promise<Result> {
@@ -905,7 +941,12 @@ export async function updateBacklogItem(input: z.input<typeof backlogPatchInput>
   if (!data) return fail(INVALID);
   return guard(async () => {
     const item = await getOwnedBacklogItem(data.id, userId);
-    const patch = Object.fromEntries(Object.entries(data.patch).filter(([, v]) => v !== undefined));
+    const patch: Record<string, unknown> = Object.fromEntries(
+      Object.entries(data.patch).filter(([, v]) => v !== undefined)
+    );
+    if (data.patch.skillId !== undefined || data.patch.skillTag !== undefined) {
+      Object.assign(patch, await resolveSkillLink(userId, data.patch.skillId, data.patch.skillTag));
+    }
     if (Object.keys(patch).length > 0) await db.update(trackerBacklog).set(patch).where(eq(trackerBacklog.id, item.id));
     return { success: true };
   });
@@ -966,6 +1007,7 @@ export async function pullBacklogItems(input: z.input<typeof pullInput>): Promis
             title: i.title,
             estimateMinutes: i.estimateMinutes,
             carriedFrom: age(i),
+            ...linkOf(i),
           }))
         );
       } else {
@@ -984,6 +1026,7 @@ export async function pullBacklogItems(input: z.input<typeof pullInput>): Promis
             title: i.title,
             estimateMinutes: i.estimateMinutes,
             carriedFrom: age(i),
+            ...linkOf(i),
           }))
         );
       }
@@ -1014,6 +1057,8 @@ export async function moveTaskToBacklog(taskId: string): Promise<Result<{ item: 
           actualMinutes: trackerTasks.actualMinutes,
           done: trackerTasks.done,
           carriedFrom: trackerTasks.carriedFrom,
+          skillId: trackerTasks.skillId,
+          skillTag: trackerTasks.skillTag,
         })
         .from(trackerTasks)
         .where(eq(trackerTasks.id, owned.id));
@@ -1021,7 +1066,13 @@ export async function moveTaskToBacklog(taskId: string): Promise<Result<{ item: 
       if ((task.actualMinutes ?? 0) > 0) return fail(BACKLOG_HAS_TIME_MESSAGE);
       const [item] = await tx
         .insert(trackerBacklog)
-        .values({ userId, title: task.title, estimateMinutes: task.estimateMinutes, addedOn: task.carriedFrom ?? owned.date })
+        .values({
+          userId,
+          title: task.title,
+          estimateMinutes: task.estimateMinutes,
+          addedOn: task.carriedFrom ?? owned.date,
+          ...linkOf(task),
+        })
         .returning(backlogCols);
       // current_task_id clears itself (ON DELETE SET NULL).
       await tx.delete(trackerTasks).where(eq(trackerTasks.id, owned.id));
