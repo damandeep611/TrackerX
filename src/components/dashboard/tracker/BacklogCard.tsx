@@ -104,7 +104,7 @@ export function BacklogPanel({
                             readOnly={readOnly}
                             maxLength={MAX_TRACKER_TITLE_LENGTH}
                             aria-label="Backlog task"
-                            className="text-[13px] leading-[19px] text-foreground"
+                            className="text-sm leading-[19px] font-medium text-foreground"
                           />
                         </span>
                         <SkillChip

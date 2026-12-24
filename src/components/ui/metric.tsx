@@ -59,7 +59,8 @@ function AnimatedNumber({
 
   return (
     <span ref={ref} className={cn("tabular", className)}>
-      {fmt(reduce ? value : 0)}
+      {/* Same on the server and in the browser; the effect writes the real number. */}
+      {fmt(0)}
     </span>
   )
 }

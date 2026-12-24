@@ -8,6 +8,7 @@ import { formatHours } from "@/lib/insights";
 import type { Marker } from "@/lib/milestones";
 import { cn } from "@/lib/utils";
 import type { SandboxLog } from "@/types/sandbox";
+import { at, useEntrance } from "./entrance";
 
 type MonthHoursCardProps = {
   logs: SandboxLog[];
@@ -17,6 +18,9 @@ type MonthHoursCardProps = {
   /** The day whose sessions are shown next to the calendar. */
   selected: string | null;
   onSelect: (date: string) => void;
+  /** The month shown, "YYYY-MM". */
+  month: string;
+  onMonth: (month: string) => void;
 };
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -36,10 +40,16 @@ function formatTooltipDate(dateKey: string): string {
   });
 }
 
-export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSelect }: MonthHoursCardProps) {
+export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSelect, month, onMonth }: MonthHoursCardProps) {
   const minMonth = createdAt.slice(0, 7);
   const maxMonth = today.slice(0, 7);
-  const [month, setMonth] = useState(maxMonth);
+  const playing = useEntrance(0);
+  // Which side the next month slides in from; 0 before any was picked.
+  const [slide, setSlide] = useState(0);
+  const go = (delta: number) => {
+    setSlide(delta);
+    onMonth(shiftMonth(month, delta));
+  };
 
   const { dayMinutes, monthTotal, loggedDays, maxMinutes } = useMemo(() => {
     const map = new Map<string, number>();
@@ -116,7 +126,7 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
             variant="ghost"
             aria-label="Previous month"
             disabled={month <= minMonth}
-            onClick={() => setMonth((m) => shiftMonth(m, -1))}
+            onClick={() => go(-1)}
           >
             <ChevronLeft />
           </Button>
@@ -125,7 +135,7 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
             variant="ghost"
             aria-label="Next month"
             disabled={month >= maxMonth}
-            onClick={() => setMonth((m) => shiftMonth(m, 1))}
+            onClick={() => go(1)}
           >
             <ChevronRight />
           </Button>
@@ -141,14 +151,22 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
+        <div
+          key={month}
+          className={cn(
+            "grid grid-cols-7 gap-1.5",
+            slide !== 0 && "animate-in duration-300 fade-in",
+            slide < 0 && "slide-in-from-left-4",
+            slide > 0 && "slide-in-from-right-4"
+          )}
+        >
           {Array.from({ length: firstDow }, (_, i) => (
             <div key={`empty-${i}`} />
           ))}
 
           {cells.map((cell) => {
             const hasMinutes = cell.minutes > 0;
-            const fillPct = hasMinutes ? 22 + 60 * (cell.minutes / maxMinutes) : 0;
+            const fillPct = hasMinutes ? 18 + 46 * (cell.minutes / maxMinutes) : 0;
             const hoursValue = round1(cell.minutes / 60);
             const hoursText = Number.isInteger(hoursValue)
               ? String(hoursValue)
@@ -159,7 +177,8 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
 
             return (
               <button
-                key={cell.dateKey}
+                // Today's cell pops in again when its time changes.
+                key={cell.isToday && !playing ? `${cell.dateKey}-${cell.minutes}` : cell.dateKey}
                 type="button"
                 title={tooltip}
                 aria-label={tooltip}
@@ -167,23 +186,21 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
                 disabled={!hasMinutes}
                 onClick={() => onSelect(cell.dateKey)}
                 className={cn(
+                  playing && slide === 0 ? "tint-in" : cell.isToday && hasMinutes && slide === 0 && "animate-in duration-500 zoom-in-75",
                   "relative flex h-11 flex-col justify-between rounded-lg p-1.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-default",
-                  hasMinutes && "transition-[filter] hover:brightness-110",
+                  hasMinutes && "transition-[filter,scale] hover:brightness-110 active:scale-95",
                   hasMinutes
-                    ? fillPct > 50
-                      ? "text-white"
-                      : "text-foreground"
+                    ? "text-foreground"
                     : cell.isFuture
                       ? "border border-border bg-transparent text-subtle-foreground"
                       : "border border-border bg-surface-3 text-muted-foreground",
                   cell.isToday && "ring-[1.5px] ring-foreground",
                   cell.dateKey === selected && "ring-2 ring-brand ring-offset-2 ring-offset-surface-2"
                 )}
-                style={
-                  hasMinutes
-                    ? { background: `color-mix(in oklch, var(--brand) ${fillPct}%, transparent)` }
-                    : undefined
-                }
+                style={{
+                  ...at(0.15 + cell.dayNum * 0.018),
+                  ...(hasMinutes && { background: `color-mix(in oklch, var(--brand) ${fillPct}%, transparent)` }),
+                }}
               >
                 <span className="tabular text-[11px] leading-none">{cell.dayNum}</span>
                 {cell.isMilestone && (
@@ -205,12 +222,12 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
 
       <CardFooter>
         <span>
-          {loggedDays} {loggedDays === 1 ? "day" : "days"} logged · pick a day to see its sessions
+          {loggedDays} {loggedDays === 1 ? "day" : "days"} logged
         </span>
         {hasMilestoneThisMonth && (
           <span className="inline-flex items-center gap-1.5">
             <span className="size-1.5 rotate-45 rounded-[1px] bg-warning" aria-hidden />
-            milestone
+            stretch finished
           </span>
         )}
       </CardFooter>

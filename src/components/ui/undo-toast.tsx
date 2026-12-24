@@ -1,12 +1,17 @@
 "use client";
 
 import { toast } from "react-hot-toast";
+import { cn } from "@/lib/utils";
 
 /** A toast with an Undo action, used instead of confirmation dialogs for reversible actions. */
-export function undoToast(message: string, onUndo: () => void, duration = 6000) {
+export function undoToast(
+  message: string,
+  onUndo: () => void,
+  { duration = 6000, className }: { duration?: number; /** e.g. a `tone-*` class: toasts render outside the page. */ className?: string } = {}
+) {
   toast(
     (t) => (
-      <span className="flex items-center gap-3 text-sm">
+      <span className={cn("flex items-center gap-3 text-sm", className)}>
         {message}
         <button
           type="button"

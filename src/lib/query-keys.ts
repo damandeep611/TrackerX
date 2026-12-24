@@ -5,6 +5,7 @@
  * tags in one call.
  */
 export const queryKeys = {
+  settings: () => ["settings"] as const,
   skills: {
     all: ["skills"] as const,
     list: () => [...queryKeys.skills.all, "list"] as const,
@@ -22,6 +23,7 @@ export const queryKeys = {
   sandboxes: {
     all: ["sandboxes"] as const,
     list: () => [...queryKeys.sandboxes.all, "list"] as const,
+    rulers: () => [...queryKeys.sandboxes.all, "rulers"] as const,
     detail: (id: string) => [...queryKeys.sandboxes.all, "detail", id] as const,
     overview: (id: string) => [...queryKeys.sandboxes.detail(id), "overview"] as const,
     logs: (id: string) => [...queryKeys.sandboxes.detail(id), "logs"] as const,

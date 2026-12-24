@@ -3,10 +3,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Box, ChevronLeft, MoreHorizontal, Palette, Timer, Trash2 } from "lucide-react";
+import { AlertCircle, Box, ChevronLeft, MoreHorizontal, Palette, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,18 +13,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageHeader, PageShell } from "@/components/ui/page";
+import { PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSandboxLogs, useSandboxOverview, useSetSandboxIcon } from "@/hooks/useSandbox";
 import { IconBadge } from "@/components/ui/icon-badge";
 import { isItemIconKey } from "@/lib/item-icons";
-import { buildMarkers } from "@/lib/milestones";
+import { localDateKey } from "@/lib/duration";
+import { stretchMarkers } from "@/lib/milestones";
 import type { SandboxOverview } from "@/types/sandbox";
 import { AppearanceDialog } from "../IconPicker";
 import { MonthHoursCard } from "./MonthHoursCard";
-import { QuickLogPanel } from "./QuickLog";
 import { DeleteSandboxDialog } from "./SandboxDialogs";
 import { SandboxProgressCard } from "./SandboxProgressCard";
 import { DaySessions, SessionHistory } from "./SessionList";
@@ -33,7 +32,7 @@ import { DaySessions, SessionHistory } from "./SessionList";
 type SandboxTab = "overview" | "history";
 
 /**
- * /dashboard/sandbox/[id]. Overview tab: progress, quick log, recent sessions, month calendar.
+ * /dashboard/sandbox/[id]. Overview tab: progress with the log line, then the month calendar beside the picked day's sessions.
  * History tab (`?tab=history`): every session by month.
  */
 export default function SandboxDetailView({ sandboxId }: { sandboxId: string }) {
@@ -77,7 +76,20 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
   const durationRef = useRef<HTMLInputElement>(null);
   // The calendar's picked day; until one is picked, the latest day with a session.
   const [picked, setPicked] = useState<string | null>(null);
-  const selectedDay = picked ?? logs[0]?.date ?? null;
+  const selectedDay = logs.some((l) => l.date === picked) ? picked : (logs[0]?.date ?? null);
+  const [month, setMonth] = useState(insights.today.slice(0, 7));
+  const [justLogged, setJustLogged] = useState(false);
+  const washTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // The new session shows everywhere: today on the calendar, first in the list.
+  const onLogged = () => {
+    const today = localDateKey();
+    setPicked(today);
+    setMonth(today.slice(0, 7));
+    setJustLogged(true);
+    clearTimeout(washTimer.current);
+    washTimer.current = setTimeout(() => setJustLogged(false), 1900);
+  };
 
   // The tab lives in the URL (?tab=history), changed through replaceState like the tracker.
   const tab: SandboxTab = useSearchParams().get("tab") === "history" ? "history" : "overview";
@@ -103,7 +115,7 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const markers = buildMarkers(sandbox.targetHours, insights.totalMinutes, milestones);
+  const markers = stretchMarkers(sandbox.targetHours, insights.totalMinutes, milestones);
 
   const sessions = (list: ReactNode) =>
     logsQuery.isError ? (
@@ -116,50 +128,41 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
 
   return (
     <TooltipProvider>
-      <PageShell>
-        <Tabs value={tab} onValueChange={(v) => setTab(v as SandboxTab)} className="gap-6">
-          <PageHeader
-            eyebrow={
-              <Link
-                href="/dashboard/sandbox"
-                className="inline-flex items-center gap-0.5 rounded-sm hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <ChevronLeft className="size-3.5" aria-hidden />
-                Sandboxes
+      <PageShell className="tone-green lg:py-6">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as SandboxTab)} className="gap-4">
+          <header className="flex items-center gap-2 sm:gap-3">
+            <Button variant="ghost" size="icon-sm" className="-ml-1.5 shrink-0" asChild>
+              <Link href="/dashboard/sandbox" aria-label="Back to sandboxes">
+                <ChevronLeft />
               </Link>
-            }
-            title={
-              <span className="flex min-w-0 items-center gap-3">
-                <IconBadge icon={sandbox.icon} hints={[sandbox.name]} size="lg" className="size-10" />
-                <span className="truncate">{sandbox.name}</span>
-              </span>
-            }
-            actions={
-              <div className="flex items-center gap-2">
-                <TabsList aria-label="Sandbox views">
-                  <TabsTrigger value="overview">Overview</TabsTrigger>
-                  <TabsTrigger value="history">
-                    History
-                    {logs.length > 0 && (
-                      <span className="tabular font-normal text-muted-foreground">{logs.length}</span>
-                    )}
-                  </TabsTrigger>
-                </TabsList>
-                <SandboxMenu sandbox={sandbox} />
-              </div>
-            }
-          />
+            </Button>
+            <IconBadge icon={sandbox.icon} hints={[sandbox.name]} className="shadow-none max-sm:hidden" />
+            <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-[22px]" title={sandbox.name}>
+              {sandbox.name}
+            </h1>
+            <TabsList aria-label="Sandbox views">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="history">
+                History
+                {logs.length > 0 && (
+                  <span className="tabular font-normal text-muted-foreground max-sm:hidden">{logs.length}</span>
+                )}
+              </TabsTrigger>
+            </TabsList>
+            <SandboxMenu sandbox={sandbox} />
+          </header>
 
           <TabsContent value="overview" className="grid gap-4">
             {logsQuery.isPending ? (
-              <Skeleton className="h-64 rounded-2xl" />
+              <Skeleton className="h-72 rounded-2xl" />
             ) : (
               <SandboxProgressCard
-                sandboxId={sandbox.id}
-                targetHours={sandbox.targetHours}
+                sandbox={sandbox}
                 insights={insights}
                 markers={markers}
                 logs={logs}
+                durationRef={durationRef}
+                onLogged={onLogged}
               />
             )}
 
@@ -171,40 +174,19 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
                 markers={markers}
                 selected={selectedDay}
                 onSelect={setPicked}
+                month={month}
+                onMonth={setMonth}
               />
-
-              <div className="grid min-w-0 gap-4">
-                {sessions(
-                  <DaySessions
-                    sandboxId={sandbox.id}
-                    logs={logs}
-                    date={selectedDay}
-                    today={insights.today}
-                    onSeeAll={() => setTab("history")}
-                  />
-                )}
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle>
-                      <Timer />
-                      Log a session
-                    </CardTitle>
-                  </CardHeader>
-                  <Well>
-                    {logsQuery.isPending ? (
-                      <Skeleton className="h-32 rounded-lg" />
-                    ) : (
-                      <QuickLogPanel
-                        sandboxId={sandbox.id}
-                        sandboxName={sandbox.name}
-                        lastTitle={logs.find((l) => l.title)?.title ?? null}
-                        durationRef={durationRef}
-                      />
-                    )}
-                  </Well>
-                </Card>
-              </div>
+              {sessions(
+                <DaySessions
+                  sandboxId={sandbox.id}
+                  logs={logs}
+                  date={selectedDay}
+                  today={insights.today}
+                  onSeeAll={() => setTab("history")}
+                  justLogged={justLogged}
+                />
+              )}
             </div>
           </TabsContent>
 
@@ -242,6 +224,7 @@ function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string; icon: s
       </DropdownMenu>
       {editing && (
         <AppearanceDialog
+          className="tone-green"
           onOpenChange={setEditing}
           title={`${sandbox.name}: icon`}
           initialIcon={isItemIconKey(sandbox.icon) ? sandbox.icon : "terminal"}

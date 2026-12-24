@@ -6,7 +6,7 @@ import { InlineText } from "./fields";
 
 /** Longer notes get smaller text, so a long note still fits under the date. */
 function noteSize(length: number): string {
-  if (length <= 80) return "text-[15px] leading-snug";
+  if (length <= 80) return "text-sm leading-snug";
   if (length <= 200) return "text-sm leading-snug";
   return "text-[13px] leading-normal";
 }
@@ -44,7 +44,7 @@ export function ReminderNote({
           maxLength={400}
           placeholder="Pin a note to yourself. It stays on every day."
           aria-label="Note to self"
-          className={cn(empty ? "text-sm text-muted-foreground" : cn(noteSize(value.length), "font-medium text-foreground"))}
+          className={cn(empty ? "text-sm text-muted-foreground" : cn(noteSize(value.length), "text-muted-foreground"))}
         />
       </div>
     </div>

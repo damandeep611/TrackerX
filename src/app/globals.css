@@ -209,6 +209,23 @@
   --raised-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.6), 0 2px 6px -2px rgb(0 0 0 / 0.4);
 }
 
+/*
+ * The sidebar and the sandbox pages are green; everything else keeps the blue brand.
+ * Put it on a page's root, and on dialogs and toasts opened from it (they render outside).
+ */
+.tone-green {
+  --brand: oklch(0.52 0.13 158);
+  --brand-foreground: oklch(0.985 0 0);
+  --brand-soft: oklch(0.52 0.13 158 / 0.12);
+  --ring: oklch(0.6 0.13 158 / 0.5);
+}
+.dark .tone-green {
+  --brand: oklch(0.71 0.14 158);
+  --brand-foreground: oklch(0.19 0.03 158);
+  --brand-soft: oklch(0.71 0.14 158 / 0.14);
+  --ring: oklch(0.71 0.14 158 / 0.5);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -283,6 +300,31 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .history-bar { animation: none; }
+}
+
+/* Sandboxes page: marks and ticks grow out of the baseline, one after another (`--at` = delay). */
+@keyframes mark-in {
+  from { opacity: 0; transform: scaleY(0); }
+  60% { opacity: 1; transform: scaleY(1.25); }
+}
+.mark-in {
+  animation: mark-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--at, 0s);
+}
+@keyframes tint-in {
+  from { opacity: 0; }
+}
+.tint-in {
+  animation: tint-in 0.6s ease-out backwards;
+  animation-delay: var(--at, 0s);
+}
+/* A session that was just logged: a highlight that fades out. */
+@keyframes row-wash {
+  0%, 35% { background-color: color-mix(in oklab, var(--brand) 18%, transparent); }
+}
+.row-wash { animation: row-wash 1.8s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .mark-in, .tint-in, .row-wash { animation: none; }
 }
 
 /* Landing hero: a CSS entrance, so the text shows before (and without) JavaScript. */

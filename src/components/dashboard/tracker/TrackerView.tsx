@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Lock, Moon, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useDialMode } from "@/hooks/useDialMode";
 import { useNowMinute } from "@/hooks/useNowMinute";
-import { fitInWindow, formatClock } from "@/lib/day-clock";
+import { useSettings } from "@/hooks/useSettings";
+import { fitInWindow, formatClock, planAhead } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { dayLogRoom, daysBetween, relativeDayLabel, shiftDate } from "@/lib/tracker";
 import type {
@@ -28,6 +29,7 @@ import { DayClockCard } from "./DayClockCard";
 import { DayRailCard } from "./DayRailCard";
 import { EndOfDayCard } from "./EndOfDayCard";
 import { ReminderNote } from "./ReminderNote";
+import { focusTask } from "./task-focus";
 import { TaskTable } from "./TaskTable";
 import { TaskTabs } from "./TaskTabs";
 import { TrackerHistory } from "./TrackerHistory";
@@ -81,6 +83,9 @@ export function TrackerView({
   const [reviewOpen, setReviewOpen] = useState(false);
   const nowMinute = useNowMinute();
   const [dialMode] = useDialMode();
+  const settings = useSettings();
+  // Changing day or leaving the page drops the task being pointed at.
+  useEffect(() => () => focusTask(null), [day.date, tab]);
   const readOnly = loading || (!isToday && editingPast !== day.date);
   // "Close the day" locks the tasks (and the window) until Reopen day; the note and Tomorrow stay editable.
   const closed = !!day.closedAt;
@@ -132,19 +137,20 @@ export function TrackerView({
       <PageShell className="space-y-5">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <p className="text-sm text-muted-foreground">
-              {fmt(day.date, { month: "long" })}
-              {!isToday && <span className="text-subtle-foreground"> · {relativeDayLabel(day.date, today)}</span>}
-            </p>
-            <h1 className="mt-0.5 text-4xl leading-none font-semibold tracking-tight text-foreground">
-              {fmt(day.date, { weekday: "long" })}
+            <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-foreground">
+              {fmt(day.date, { weekday: "long" })}{" "}
+              <span className="font-normal whitespace-nowrap text-muted-foreground">
+                {fmt(day.date, { day: "numeric", month: "long" })}
+              </span>
             </h1>
-            <ReminderNote
-              className="mt-3"
-              value={day.reminder}
-              readOnly={readOnly}
-              onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
-            />
+            {settings.showNote && (
+              <ReminderNote
+                className="mt-1.5"
+                value={day.reminder}
+                readOnly={readOnly}
+                onChange={(reminder) => actions.updateDay({ reminder: reminder || null })}
+              />
+            )}
           </div>
           <WeekStrip date={day.date} today={today} earliest={earliest} onNavigate={go} />
         </header>
@@ -199,7 +205,7 @@ export function TrackerView({
                 const done = day.tasks.filter((t) => t.done);
                 const nextDayLabel = relativeDayLabel(shiftDate(day.date, 1), today);
 
-                const openPlanned = open.reduce((s, t) => s + (t.estimateMinutes ?? 0), 0);
+                const openLeft = open.reduce((s, t) => s + Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0)), 0);
                 const doneActual = done.reduce((s, t) => s + (t.actualMinutes ?? 0), 0);
                 // Estimate vs actual over the done tasks that have both.
                 let donePlanned = 0;
@@ -216,6 +222,7 @@ export function TrackerView({
 
                 // Today only: how many Up next tasks still fit before the window ends.
                 const fit = isToday && !tasksReadOnly && nowMinute !== null ? fitInWindow(day, current, rest, nowMinute) : null;
+                const plan = isToday && !tasksReadOnly && nowMinute !== null ? planAhead(day, current, rest, nowMinute) : null;
                 const until = fit ? formatClock(fit.windowEnd, dialMode) : "";
                 const fitMarker = fit && {
                   count: fit.count,
@@ -232,6 +239,7 @@ export function TrackerView({
                     isToday={isToday}
                     readOnly={readOnly}
                     openCount={open.length}
+                    dayIsOver={plan !== null && plan.windowEnd !== null && plan.timeLeft === 0}
                     nextDayLabel={nextDayLabel}
                     onOpen={() => setReviewOpen(true)}
                   />
@@ -259,6 +267,7 @@ export function TrackerView({
                     emptyText="No tasks were planned this day."
                     onMakeCurrent={(taskId) => actions.setCurrent(taskId)}
                     fitMarker={fitMarker}
+                    schedule={settings.showStartTimes && isToday && !tasksReadOnly ? { plan, mode: dialMode } : null}
                     logRoom={logRoom}
                     actions={{
                       ...actions,
@@ -317,8 +326,7 @@ export function TrackerView({
                         id: "next",
                         label: "Up next",
                         count: open.length,
-                        sub: openPlanned > 0 ? `${formatDuration(openPlanned)} planned` : undefined,
-                        dot: "bg-brand",
+                        sub: openLeft > 0 ? `${formatDuration(openLeft)} left` : undefined,
                         content: upNext,
                       },
                       {
@@ -326,7 +334,6 @@ export function TrackerView({
                         label: "Done",
                         count: done.length,
                         sub: doneActual > 0 ? `${formatDuration(doneActual)} logged` : undefined,
-                        dot: "bg-success",
                         content: doneList,
                       },
                       {
@@ -339,7 +346,6 @@ export function TrackerView({
                             : backlogMinutes > 0
                               ? `${formatDuration(backlogMinutes)} estimated`
                               : undefined,
-                        dot: oldBacklog > 0 ? "bg-warning" : "bg-subtle-foreground",
                         content: (
                           <BacklogPanel
                             items={backlog}
@@ -459,50 +465,36 @@ function WrapUpBar({
   isToday,
   readOnly,
   openCount,
+  dayIsOver,
   nextDayLabel,
   onOpen,
 }: {
   isToday: boolean;
   readOnly: boolean;
   openCount: number;
+  /** The window has ended: closing becomes the main button. */
+  dayIsOver: boolean;
   nextDayLabel: string;
   onOpen: () => void;
 }) {
   return (
-    <section className="mt-1.5 flex flex-wrap items-center justify-between gap-3 border-t border-border px-2.5 pt-3 pb-1">
-      <p className="min-w-0 text-sm text-muted-foreground">
-        {isToday ? (
-          openCount > 0 ? (
-            <>
-              <span className="font-medium text-foreground">Wrap up</span> · {openCount} open{" "}
-              {openCount === 1 ? "task" : "tasks"} will move to {nextDayLabel} unless you tick them.
-            </>
-          ) : (
-            <>
-              <span className="font-medium text-foreground">Wrap up</span> · everything&apos;s done. Note
-              one thing you learned.
-            </>
-          )
-        ) : (
-          <>
-            <span className="font-medium text-foreground">End of day</span> · What moved on, what you
-            learned and the plan for the next day.
-          </>
-        )}
+    <section className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pr-1 pb-1 pl-3">
+      <p className="min-w-0 text-[13px] text-muted-foreground">
+        {!isToday
+          ? "What moved on, what you learned and the plan for the next day."
+          : openCount > 0
+            ? `${openCount} open ${openCount === 1 ? "task" : "tasks"} will move to ${nextDayLabel === "Tomorrow" ? "tomorrow" : nextDayLabel} when you close the day.`
+            : "Everything's done. Note one thing you learned as you close the day."}
       </p>
       <div className="flex shrink-0 items-center gap-2">
         {isToday ? (
-          <>
-            <Button variant="outline" onClick={onOpen}>
-              Plan tomorrow
-            </Button>
-            <Button onClick={onOpen}>
-              <Moon />
-              Close the day
-            </Button>
-          </>
+          // Quiet while there's still time; the main button once the window ends or nothing is left.
+          <Button size="sm" variant={dayIsOver || openCount === 0 ? "default" : "ghost"} onClick={onOpen}>
+            <Moon />
+            Close the day
+          </Button>
         ) : (
-          <Button variant="outline" onClick={onOpen}>
+          <Button size="sm" variant="outline" onClick={onOpen}>
             <Moon />
             {readOnly ? "View review" : "Open review"}
           </Button>
@@ -557,7 +549,7 @@ function WeekStrip({
                 className="group grid w-10 justify-items-center gap-1 rounded-lg py-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-40"
               >
                 <span className={cn("text-[11px]", isToday ? "font-medium text-foreground" : "text-subtle-foreground")}>
-                  {isToday ? "today" : fmt(d, { weekday: "short" }).toLowerCase()}
+                  {isToday ? "Today" : fmt(d, { weekday: "short" })}
                 </span>
                 <span
                   className={cn(

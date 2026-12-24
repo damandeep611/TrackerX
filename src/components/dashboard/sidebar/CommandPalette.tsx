@@ -8,7 +8,7 @@ import { IconBadge } from "@/components/ui/icon-badge";
 import { cn } from "@/lib/utils";
 import type { SkillListItem } from "@/hooks/useSkills";
 import type { SandboxSummary } from "@/types/sandbox";
-import { mainNav } from "./nav-config";
+import { mainNav, sandboxesNav, settingsNav } from "./nav-config";
 
 type Entry = {
   id: string;
@@ -30,7 +30,8 @@ export function CommandPalette({
 }: {
   onClose: () => void;
   skills: SkillListItem[];
-  sandboxes: SandboxSummary[];
+  /** Null when sandboxes are switched off in Settings. */
+  sandboxes: SandboxSummary[] | null;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -39,7 +40,7 @@ export function CommandPalette({
   const entries = useMemo<Entry[]>(
     () => [
       { id: "add-task", group: "Actions", label: "Add a task to today", icon: <Plus />, href: "/dashboard/tracker?add=1", hint: "N" },
-      ...mainNav.map((n) => ({ id: n.key, group: "Go to" as const, label: n.title, icon: <n.icon />, href: n.href })),
+      ...[...mainNav, ...(sandboxes ? [sandboxesNav] : []), settingsNav].map((n) => ({ id: n.key, group: "Go to" as const, label: n.title, icon: <n.icon />, href: n.href })),
       ...skills.map((s) => ({
         id: `skill-${s.id}`,
         group: "Skills" as const,
@@ -48,7 +49,7 @@ export function CommandPalette({
         icon: <IconBadge icon={s.icon} hints={[s.skillName, s.category]} color={s.skillColor} size="sm" className="size-5 [&_svg]:size-3" />,
         href: `/dashboard/skills/${s.slug}`,
       })),
-      ...sandboxes.map((s) => ({
+      ...(sandboxes ?? []).map((s) => ({
         id: `sandbox-${s.id}`,
         group: "Sandboxes" as const,
         label: s.name,

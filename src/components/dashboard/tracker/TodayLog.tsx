@@ -9,17 +9,18 @@ import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { TrackerDay } from "@/types/tracker";
+import { pointsAt } from "./task-focus";
 
 const SHOWN = 6;
 
 export type LogEntry = {
   key: string;
+  taskId: string;
   at: number;
   minute: number;
   minutes: number;
-  fromDone: boolean;
   title: string;
-  state: "done" | "now" | "open";
+  done: boolean;
 };
 
 /**
@@ -32,12 +33,12 @@ export function logEntries(day: TrackerDay): LogEntry[] {
       task.logs.map((log, i) => ({
         // Stable across the save (the server's timestamp differs from the optimistic one by a few ms).
         key: `${task.id}:${i}`,
+        taskId: task.id,
         at: Date.parse(log.loggedAt),
         minute: minuteOfDay(log.loggedAt, day.date),
         minutes: log.minutes,
-        fromDone: log.fromDone,
         title: task.title,
-        state: (task.done ? "done" : task.id === day.currentTaskId ? "now" : "open") as LogEntry["state"],
+        done: task.done,
       }))
     )
     .sort((a, b) => b.at - a.at);
@@ -68,7 +69,13 @@ export function TodayLogList({ entries }: { entries: LogEntry[] }) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.28, ease: ease.out }}
-                className="relative grid grid-cols-[3.25rem_0.5rem_minmax(0,1fr)_auto] items-center gap-2.5 py-2"
+                {...pointsAt(e.taskId)}
+                className={cn(
+                  "relative grid items-center gap-2.5 rounded-md py-2",
+                  mode === "12h"
+                    ? "grid-cols-[3.9rem_0.375rem_minmax(0,1fr)_auto]"
+                    : "grid-cols-[2.5rem_0.375rem_minmax(0,1fr)_auto]"
+                )}
               >
                 {e.at > mountedAt && (
                   <motion.span
@@ -79,19 +86,13 @@ export function TodayLogList({ entries }: { entries: LogEntry[] }) {
                     transition={{ duration: 1.3, delay: 0.2, ease: "easeOut" }}
                   />
                 )}
-                <span className="tabular text-xs text-subtle-foreground">{formatClock(e.minute, mode)}</span>
+                <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{formatClock(e.minute, mode)}</span>
                 <span
                   aria-hidden
-                  className={cn(
-                    "size-1.5 rounded-full",
-                    e.state === "done" ? "bg-success" : e.state === "now" ? "bg-brand" : "bg-subtle-foreground"
-                  )}
+                  className={cn("size-1.5 rounded-full", e.done ? "bg-success" : "bg-brand")}
                 />
-                <span className="truncate text-[13px] text-foreground">
-                  {e.title}
-                  <span className="text-xs text-subtle-foreground"> · {e.fromDone ? "done" : "logged"}</span>
-                </span>
-                <span className="tabular text-xs font-medium text-foreground">+{formatDuration(e.minutes)}</span>
+                <span className="truncate text-[13px] text-foreground">{e.title}</span>
+                <span className="tabular text-xs font-medium text-foreground">{formatDuration(e.minutes)}</span>
               </motion.li>
             ))}
             </AnimatePresence>

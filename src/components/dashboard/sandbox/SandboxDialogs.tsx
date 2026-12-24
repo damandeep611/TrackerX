@@ -67,7 +67,7 @@ export function CreateSandboxDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent className="tone-green">
         <DialogHeader className="flex-row items-center gap-3 text-left">
           <IconBadge icon={icon} size="lg" />
           <div className="grid gap-1">

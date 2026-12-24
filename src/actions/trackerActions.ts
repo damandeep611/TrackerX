@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/require-user";
 import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
 import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
 import { resolveSkillLink } from "@/lib/skill-tags";
+import { defaultWindow } from "@/lib/user-settings";
 import { getUserNow, getUserToday } from "@/lib/user-today";
 import { parseInput, tryParseInput, zDateKey, zId, zOptionalText, zSkillTag, zText } from "@/lib/validation";
 import {
@@ -146,14 +147,17 @@ async function latestReminder(userId: string, date: string) {
   return row?.reminder ?? null;
 }
 
-/** The day's id, creating the row (with the last reminder) on first write. */
+/** The day's id, creating the row (with the last reminder and the usual hours) on first write. */
 async function ensureDay(userId: string, date: string): Promise<string> {
   const existing = await findDay(userId, date);
   if (existing) return existing.id;
-  const reminder = await latestReminder(userId, date);
+  const [reminder, window] = await Promise.all([
+    latestReminder(userId, date),
+    todayKey().then((today) => defaultWindow(userId, date, today)),
+  ]);
   const [row] = await db
     .insert(trackerDays)
-    .values({ userId, date, reminder })
+    .values({ userId, date, reminder, ...window })
     .onConflictDoNothing({ target: [trackerDays.userId, trackerDays.date] })
     .returning({ id: trackerDays.id });
   if (row) return row.id;
@@ -267,7 +271,7 @@ async function computeCarryIn(userId: string, date: string): Promise<TrackerCarr
 
 /**
  * One day with its tasks and Tomorrow list. A day that doesn't exist yet comes
- * back empty (with the last reminder); it's created on the first change.
+ * back empty (with the last reminder and the usual hours); it's created on the first change.
  * `carryIn` is only offered for the user's today.
  */
 export async function getTrackerDay(date: string): Promise<TrackerDayData> {
@@ -288,7 +292,11 @@ export async function getTrackerDay(date: string): Promise<TrackerDayData> {
       ])
     : [[], [], await latestReminder(userId, key)];
 
-  const carryIn = key === (await todayKey()) && !row?.carryInHandled ? await computeCarryIn(userId, key) : null;
+  const today = await todayKey();
+  const [carryIn, window] = await Promise.all([
+    key === today && !row?.carryInHandled ? computeCarryIn(userId, key) : null,
+    row ?? defaultWindow(userId, key, today),
+  ]);
   const currentTaskId =
     row?.currentTaskId && tasks.some((t) => t.id === row.currentTaskId && !t.done)
       ? row.currentTaskId
@@ -297,8 +305,8 @@ export async function getTrackerDay(date: string): Promise<TrackerDayData> {
   return {
     day: {
       date: key,
-      availableMinutes: row?.availableMinutes ?? null,
-      availableFrom: row?.availableFrom ?? null,
+      availableMinutes: window.availableMinutes,
+      availableFrom: window.availableFrom,
       currentTaskId,
       reminder,
       learned: row?.learned ?? null,

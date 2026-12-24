@@ -129,42 +129,69 @@ export function buildClockSegments(
   return out;
 }
 
-export function dayClockNumbers(
-  day: TrackerDay,
-  nowMinute: number | null
-): {
-  logged: number;
-  planned: number;
-  workLeft: number;
-  windowLeft: number | null;
-  overBy: number | null;
-} {
+/** Totals of a day: time logged, and planned (a finished task counts what it took). */
+export function dayClockNumbers(day: Pick<TrackerDay, "tasks">): { logged: number; planned: number } {
   let logged = 0;
   let planned = 0;
-  let workLeft = 0;
-
   for (const t of day.tasks) {
-    const est = t.estimateMinutes ?? 0;
     const act = t.actualMinutes ?? 0;
     logged += act;
-    planned += t.done ? act : Math.max(est, act);
-    if (!t.done) {
-      workLeft += Math.max(0, est - act);
-    }
+    planned += t.done ? act : Math.max(t.estimateMinutes ?? 0, act);
   }
+  return { logged, planned };
+}
 
+const remaining = (t: TrackerTask) => Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
+
+/** When the work left can start and the window ends, in minutes that keep counting past midnight. */
+function windowAhead(day: Pick<TrackerDay, "availableFrom" | "availableMinutes">, nowMinute: number, busy: boolean) {
   const available = day.availableMinutes;
+  if (available === null) return { begin: nowMinute, end: null };
   const start = day.availableFrom ?? DEFAULT_WINDOW_START;
-  if (nowMinute === null || available === null) {
-    return { logged, planned, workLeft, windowLeft: null, overBy: null };
-  }
+  const end = start + available;
+  const now = end > 1440 && nowMinute < start && nowMinute + 1440 < end ? nowMinute + 1440 : nowMinute;
+  // Before the window opens the plan starts with it, unless a task is already going.
+  return { begin: busy ? now : Math.max(now, start), end };
+}
 
-  const effectiveNow =
-    start + available > 1440 && nowMinute < start ? nowMinute + 1440 : nowMinute;
-  const windowLeft = Math.max(0, start + available - effectiveNow);
-  const overBy = workLeft - windowLeft;
+export type DayPlan = {
+  /**
+   * Open tasks in the order they'd be done. `at` = when each would start (null
+   * once a task before it has no estimate); `earliest` counts those as 0.
+   */
+  items: { id: string; at: number | null; earliest: number; minutes: number }[];
+  workLeft: number;
+  /** When the estimated work would be done, started now and done in one go. */
+  finish: number;
+  windowEnd: number | null;
+  /** Minutes until the window ends; null = no window. */
+  timeLeft: number | null;
+};
 
-  return { logged, planned, workLeft, windowLeft, overBy };
+/** The rest of today, task by task: the current one first, then Up next in order. */
+export function planAhead(
+  day: Pick<TrackerDay, "availableFrom" | "availableMinutes">,
+  current: TrackerTask | null,
+  upNext: TrackerTask[],
+  nowMinute: number
+): DayPlan {
+  const { begin, end } = windowAhead(day, nowMinute, current !== null);
+  let pos = begin;
+  let known = true;
+  const items = (current ? [current, ...upNext] : upNext).map((t) => {
+    const minutes = remaining(t);
+    const item = { id: t.id, at: known ? pos : null, earliest: pos, minutes };
+    pos += minutes;
+    if (t.estimateMinutes === null && t !== current) known = false;
+    return item;
+  });
+  return {
+    items,
+    workLeft: pos - begin,
+    finish: pos,
+    windowEnd: end,
+    timeLeft: end === null ? null : Math.max(0, end - begin),
+  };
 }
 
 /**
@@ -179,14 +206,9 @@ export function fitInWindow(
   upNext: TrackerTask[],
   nowMinute: number
 ): { count: number; windowEnd: number } | null {
-  const available = day.availableMinutes;
-  if (available === null) return null;
-  const start = day.availableFrom ?? DEFAULT_WINDOW_START;
-  const windowEnd = start + available;
-  const effectiveNow = windowEnd > 1440 && nowMinute < start ? nowMinute + 1440 : nowMinute;
-
-  const remaining = (t: TrackerTask) => Math.max(0, (t.estimateMinutes ?? 0) - (t.actualMinutes ?? 0));
-  let left = windowEnd - effectiveNow - (current ? remaining(current) : 0);
+  const { begin, end: windowEnd } = windowAhead(day, nowMinute, current !== null);
+  if (windowEnd === null) return null;
+  let left = windowEnd - begin - (current ? remaining(current) : 0);
 
   let count = 0;
   for (const t of upNext) {
@@ -197,7 +219,7 @@ export function fitInWindow(
     count++;
   }
   // Past the end of the window nothing fits, even a task with no time left on it.
-  if (windowEnd - effectiveNow <= 0) count = 0;
+  if (windowEnd - begin <= 0) count = 0;
   return { count, windowEnd };
 }
 

@@ -98,12 +98,14 @@ export function AppearanceDialog({
   initialIcon,
   initialColor,
   onSave,
+  className,
 }: {
   onOpenChange: (open: boolean) => void;
   title: string;
   initialIcon: ItemIconKey;
   initialColor?: string;
   onSave: (value: { icon: ItemIconKey; color?: string }) => Promise<void>;
+  className?: string;
 }) {
   const [icon, setIcon] = useState<ItemIconKey>(initialIcon);
   const [color, setColor] = useState(initialColor);
@@ -123,7 +125,7 @@ export function AppearanceDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !saving && onOpenChange(o)}>
-      <DialogContent>
+      <DialogContent className={className}>
         <DialogHeader className="flex-row items-center gap-3 text-left">
           <IconBadge icon={icon} color={color} size="lg" />
           <div className="grid gap-1">

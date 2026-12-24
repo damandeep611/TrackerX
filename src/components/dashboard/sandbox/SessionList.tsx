@@ -2,23 +2,20 @@
 
 import { useState } from "react";
 import { flushSync } from "react-dom";
+import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, History, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardFooter, CardHeader, CardTitle, Well } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { undoToast } from "@/components/ui/undo-toast";
 import { useLogSandboxTime } from "@/hooks/useSandbox";
 import { formatDuration } from "@/lib/duration";
 import { daysBetween, formatDay, formatHours } from "@/lib/insights";
+import { duration, ease } from "@/lib/motion";
+import { cn } from "@/lib/utils";
 import type { SandboxLog } from "@/types/sandbox";
+import { at } from "./entrance";
 
 /** Months shown on History at first, and added per "Show older". */
 const MONTHS_PER_STEP = 3;
@@ -70,96 +67,61 @@ function groupByMonth(logs: SandboxLog[]): MonthGroup[] {
   return months;
 }
 
-/** Delete with a confirm dialog; shared by both tabs. */
-function useDeleteSession(sandboxId: string, today: string) {
-  const { remove } = useLogSandboxTime(sandboxId);
-  const [confirm, setConfirm] = useState<SandboxLog | null>(null);
-
-  const onDelete = () => {
-    if (!confirm) return;
-    remove.mutate(confirm, {
-      onSuccess: () => toast.success("Session deleted"),
+/** Delete right away, with Undo; shared by both tabs. */
+function useDeleteSession(sandboxId: string) {
+  const { remove, restoreLog } = useLogSandboxTime(sandboxId);
+  return (log: SandboxLog) =>
+    remove.mutate(log, {
+      onSuccess: () =>
+        undoToast(
+          `Deleted ${formatDuration(log.minutes)}${log.title ? ` of “${log.title.length > 32 ? `${log.title.slice(0, 31)}…` : log.title}”` : ""}`,
+          () => restoreLog.mutate(log, { onError: () => toast.error("Couldn't bring that session back") }),
+          { className: "tone-green" }
+        ),
       onError: (e) => toast.error(e.message || "Couldn't delete the session"),
     });
-    setConfirm(null);
-  };
-
-  const dialog = (
-    <Dialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Delete this session?</DialogTitle>
-          <DialogDescription>
-            {confirm && (
-              <>
-                {formatDuration(confirm.minutes)}
-                {confirm.title ? ` of “${confirm.title}”` : ""} on {dayLabel(confirm.date, today).toLowerCase()}{" "}
-                is removed from the total.
-              </>
-            )}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setConfirm(null)}>
-            Cancel
-          </Button>
-          <Button variant="destructive" onClick={onDelete}>
-            Delete session
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-
-  return { ask: setConfirm, dialog };
 }
 
 function DayList({
   days,
   today,
   onDelete,
-  hideHeading = false,
+  untitledDay,
+  justLogged = false,
 }: {
   days: DayGroup[];
   today: string;
   onDelete: (log: SandboxLog) => void;
-  /** One day under a card title that already names it. */
-  hideHeading?: boolean;
+  /** A day whose name is already the card's title. */
+  untitledDay?: string;
+  /** Highlights the newest session. */
+  justLogged?: boolean;
 }) {
   return (
     <div className="divide-y divide-border/60">
       {days.map((d) => (
         <section key={d.date} aria-label={dayLabel(d.date, today)} className="py-1.5 first:pt-0 last:pb-0">
-          {!hideHeading && (
+          {d.date !== untitledDay && (
             <h3 className="flex items-center justify-between px-2.5 pt-1.5 pb-1 text-xs font-medium text-muted-foreground">
               {dayLabel(d.date, today)}
               <span className="tabular font-normal">{formatHours(d.minutes)}</span>
             </h3>
           )}
           <ul>
-            {d.logs.map((log) => (
-              <li
-                key={log.id}
-                className="group flex min-h-10 items-center gap-3 rounded-lg px-2.5 py-1.5 hover:bg-surface-3"
-              >
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {log.title ?? <span className="text-subtle-foreground">Untitled session</span>}
-                </span>
-                <span className="tabular shrink-0 text-sm text-muted-foreground">
-                  {formatDuration(log.minutes)}
-                </span>
-                <Button
-                  size="icon-xs"
-                  variant="destructive-ghost"
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  disabled={log.id.startsWith("temp-")}
-                  onClick={() => onDelete(log)}
-                  aria-label={`Delete session ${log.title ?? ""} (${formatDuration(log.minutes)})`}
+            <AnimatePresence initial={false}>
+              {d.logs.map((log, i) => (
+                <motion.li
+                  key={log.key ?? log.id}
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: duration.base, ease: ease.out }}
+                  className="overflow-hidden"
                 >
-                  <Trash2 />
-                </Button>
-              </li>
-            ))}
+                  <SessionRow log={log} onDelete={onDelete} highlight={justLogged && d === days[0] && i === 0} />
+                </motion.li>
+              ))}
+            </AnimatePresence>
           </ul>
         </section>
       ))}
@@ -167,13 +129,46 @@ function DayList({
   );
 }
 
-/** Overview tab: the sessions of the day picked on the calendar, with a link to History. */
+function SessionRow({ log, onDelete, highlight }: { log: SandboxLog; onDelete: (log: SandboxLog) => void; highlight: boolean }) {
+  return (
+    <div
+      className={cn(
+        "group flex min-h-10 items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors hover:bg-surface-3",
+        highlight && "row-wash"
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate text-sm" title={log.title ?? undefined}>
+        {log.title ?? <span className="text-subtle-foreground">Untitled session</span>}
+      </span>
+      {/* The time makes room for the button, which has no hover to wait for on touch screens. */}
+      <span className="tabular shrink-0 text-sm text-muted-foreground transition-transform duration-200 ease-out pointer-fine:translate-x-9 pointer-fine:group-focus-within:translate-x-0 pointer-fine:group-hover:translate-x-0">
+        {formatDuration(log.minutes)}
+      </span>
+      <Button
+        size="icon-xs"
+        variant="destructive-ghost"
+        className="transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100 pointer-fine:disabled:opacity-0"
+        disabled={log.id.startsWith("temp-")}
+        onClick={() => onDelete(log)}
+        aria-label={`Delete session ${log.title ?? ""} (${formatDuration(log.minutes)})`}
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+/** About how many sessions fill the card beside the calendar. */
+const SESSIONS_SHOWN = 6;
+
+/** Overview tab: the sessions of the day picked on the calendar, then the days before it, with a link to History. */
 export function DaySessions({
   sandboxId,
   logs,
   date,
   today,
   onSeeAll,
+  justLogged,
 }: {
   sandboxId: string;
   logs: SandboxLog[];
@@ -181,8 +176,10 @@ export function DaySessions({
   date: string | null;
   today: string;
   onSeeAll: () => void;
+  /** Right after logging: highlights the new session. */
+  justLogged: boolean;
 }) {
-  const { ask, dialog } = useDeleteSession(sandboxId, today);
+  const onDelete = useDeleteSession(sandboxId);
 
   if (logs.length === 0 || !date) {
     return (
@@ -195,14 +192,23 @@ export function DaySessions({
     );
   }
 
-  const day = logs.filter((l) => l.date === date);
-  const minutes = day.reduce((s, l) => s + l.minutes, 0);
-  const title = new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "UTC",
-  });
+  const days: DayGroup[] = [];
+  let shown = 0;
+  for (const d of groupByDay(logs.filter((l) => l.date <= date))) {
+    if (shown >= SESSIONS_SHOWN) break;
+    days.push(d);
+    shown += d.logs.length;
+  }
+  const minutes = days.find((d) => d.date === date)?.minutes ?? 0;
+  const title =
+    daysBetween(date, today) < 2
+      ? dayLabel(date, today)
+      : new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          timeZone: "UTC",
+        });
 
   return (
     <>
@@ -220,14 +226,12 @@ export function DaySessions({
           </CardAction>
         </CardHeader>
         <Well className="p-1.5">
-          {day.length === 0 ? (
-            <p className="px-2.5 py-3 text-sm text-muted-foreground">Nothing logged on this day.</p>
-          ) : (
-            <DayList days={[{ date, logs: day, minutes }]} today={today} onDelete={ask} hideHeading />
-          )}
+          {/* A new day's list rises in as one. */}
+          <div key={date} className="tint-in" style={at(0)}>
+            <DayList days={days} today={today} onDelete={onDelete} untitledDay={date} justLogged={justLogged} />
+          </div>
         </Well>
       </Card>
-      {dialog}
     </>
   );
 }
@@ -242,7 +246,7 @@ export function SessionHistory({
   logs: SandboxLog[];
   today: string;
 }) {
-  const { ask, dialog } = useDeleteSession(sandboxId, today);
+  const onDelete = useDeleteSession(sandboxId);
   const [shown, setShown] = useState(MONTHS_PER_STEP);
 
   if (logs.length === 0) {
@@ -288,7 +292,7 @@ export function SessionHistory({
                 </span>
               </div>
               <div className="border-t border-border/60 pt-1.5">
-                <DayList days={m.days} today={today} onDelete={ask} />
+                <DayList days={m.days} today={today} onDelete={onDelete} />
               </div>
             </Well>
           ))}
@@ -338,7 +342,6 @@ export function SessionHistory({
           <p className="text-xs text-muted-foreground">Click a month to jump to it.</p>
         </CardFooter>
       </Card>
-      {dialog}
     </div>
   );
 }

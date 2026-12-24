@@ -1,11 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
-import { ChevronsUpDown, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { ChevronDown, LogOut } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
-import { useHydrated } from "@/hooks/useHydrated";
+import { ThemeSwitcher } from "@/components/dashboard/settings/ThemeSwitcher";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,53 +34,17 @@ function Avatar({ src, name, size }: { src?: string | null; name?: string | null
       width={size}
       height={size}
       referrerPolicy="no-referrer"
-      className="shrink-0 rounded-lg border border-border object-cover"
+      className="shrink-0 rounded-full border border-border object-cover"
       style={{ width: size, height: size }}
     />
   ) : (
     <span
       aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-lg border border-border bg-surface-2 text-[11px] font-semibold text-muted-foreground"
+      className="flex shrink-0 items-center justify-center rounded-full border border-border bg-surface-2 text-[11px] font-semibold text-muted-foreground"
       style={{ width: size, height: size }}
     >
       {initials(name)}
     </span>
-  );
-}
-
-const THEMES = [
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-  { value: "system", label: "System", icon: Monitor },
-] as const;
-
-function ThemeSwitcher() {
-  const { theme, setTheme } = useTheme();
-  const hydrated = useHydrated();
-  return (
-    <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-0.5 rounded-lg bg-surface-2 p-0.5">
-      {THEMES.map(({ value, label, icon: Icon }) => {
-        const active = hydrated && theme === value;
-        return (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => setTheme(value)}
-            className={cn(
-              "flex h-7 items-center justify-center gap-1 rounded-md text-[11px] font-medium transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-              active
-                ? "bg-card text-foreground shadow-panel dark:bg-surface-3"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Icon className="size-3" />
-            {label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -102,23 +65,23 @@ export default function UserProfile({ isCollapsed = false }: UserProfileProps) {
     <DropdownMenu>
       <DropdownMenuTrigger
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-xl p-1.5 text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-[3px] focus-visible:ring-ring data-[state=open]:bg-sidebar-accent",
+          "group flex w-full items-center gap-2 rounded-lg p-1 text-left outline-none transition-colors hover:bg-sidebar-accent focus-visible:ring-[3px] focus-visible:ring-ring data-[state=open]:bg-sidebar-accent",
           isCollapsed && "justify-center"
         )}
         aria-label="Account menu"
       >
-        <Avatar src={user?.image} name={user?.name} size={32} />
+        <Avatar src={user?.image} name={user?.name} size={28} />
         {!isCollapsed && (
           <>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium text-foreground">
+              <span className="block truncate text-[12.5px] font-medium text-foreground">
                 {user?.name ?? " "}
               </span>
               <span className="block truncate text-[11px] text-muted-foreground">
                 {user?.email ?? " "}
               </span>
             </span>
-            <ChevronsUpDown className="size-3.5 shrink-0 text-subtle-foreground" />
+            <ChevronDown className="size-3.5 shrink-0 text-subtle-foreground transition-transform duration-200 group-hover:-translate-y-0.5 group-data-[state=open]:rotate-180" />
           </>
         )}
       </DropdownMenuTrigger>

@@ -260,6 +260,13 @@
       "when": 1798090438530,
       "tag": "0036_luxuriant_namorita",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798103016066,
+      "tag": "0037_familiar_naoko",
+      "breakpoints": true
     }
   ]
 }

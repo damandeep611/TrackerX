@@ -13,16 +13,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { RollingText } from "@/components/ui/metric";
 import { useDialMode } from "@/hooks/useDialMode";
 import { useNowMinute } from "@/hooks/useNowMinute";
 import {
   buildClockSegments,
   dayClockNumbers,
   DEFAULT_WINDOW_START,
-  fitInWindow,
   fitsTwelveHours,
   formatClock,
+  planAhead,
+  type ClockSegment,
   type DialMode,
 } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
@@ -33,8 +34,10 @@ import {
   type TrackerDay,
   type TrackerDayActions,
 } from "@/types/tracker";
-import { DayClock } from "./DayClock";
+import { DayClock, DialLegend } from "./DayClock";
 import { DurationField } from "./fields";
+import { useFocusedTask } from "./task-focus";
+import { WorkSentence, WorkTicks } from "./Ticks";
 
 type DayClockCardProps = {
   day: TrackerDay;
@@ -46,7 +49,7 @@ type DayClockCardProps = {
   nextDayLabel: string;
 };
 
-type Tile = { label: string; value: string; tone?: "brand" | "success" | "warning"; hint?: string };
+type Tile = { label: string; value: string; tone?: "success" };
 
 const PRESETS = [4, 6, 8, 10];
 const STEP = 30;
@@ -77,16 +80,17 @@ export function DayClockCard({
   nextDayLabel,
 }: DayClockCardProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [pref, setPref] = useDialMode();
+  const [timeMode] = useDialMode();
   const liveNow = useNowMinute();
+  const focusedId = useFocusedTask();
   const nowMinute = isToday ? liveNow : null;
 
   const start = day.availableFrom ?? DEFAULT_WINDOW_START;
   const hasWindow = day.availableFrom !== null && day.availableMinutes !== null;
   const segments = buildClockSegments(day.tasks, start, day.availableMinutes, { dayDate: day.date, nowMinute });
-  const fits = fitsTwelveHours(start, day.availableMinutes, segments);
-  const mode: DialMode = pref === "12h" && fits ? "12h" : "24h";
-  const numbers = dayClockNumbers(day, nowMinute);
+  // Times read as chosen in Settings; the dial itself needs 24 hours when the day is longer than 12.
+  const mode: DialMode = timeMode === "12h" && fitsTwelveHours(start, day.availableMinutes, segments) ? "12h" : "24h";
+  const numbers = dayClockNumbers(day);
 
   const doneCount = day.tasks.filter((t) => t.done).length;
   const totalCount = day.tasks.length;
@@ -95,128 +99,63 @@ export function DayClockCard({
   const loggedText = formatDuration(numbers.logged) || "0m";
   const live = isToday && !day.closedAt;
 
-  // Fits: how many Up next tasks still fit before the window ends (the same count as the line in Up next).
   const current = day.tasks.find((t) => t.id === day.currentTaskId && !t.done) ?? null;
-  const upNext = day.tasks.filter((t) => !t.done && t !== current);
-  const fit = live && nowMinute !== null ? fitInWindow(day, current, upNext, nowMinute) : null;
+  const plan =
+    live && nowMinute !== null
+      ? planAhead(day, current, day.tasks.filter((t) => !t.done && t !== current), nowMinute)
+      : null;
 
-  const tiles: Tile[] = live
-    ? [
-        { label: "Now", value: nowMinute !== null ? formatClock(nowMinute, mode) : "—" },
-        {
-          label: "Left",
-          value: numbers.windowLeft !== null ? formatMaybe(numbers.windowLeft, "0m") : "—",
-          tone: "brand",
-          hint: hasWindow ? `Until ${formatClock(start + (day.availableMinutes ?? 0), mode)}` : "No window set",
-        },
-        { label: "Logged", value: loggedText, tone: "success" },
-        fit && upNext.length > 0
-          ? {
-              label: "Fits",
-              value: `${fit.count} of ${upNext.length}`,
-              tone: fit.count < upNext.length ? "warning" : undefined,
-              hint: `${fit.count} of the ${upNext.length} tasks in Up next fit before your window ends`,
-            }
-          : { label: "Fits", value: "—", hint: hasWindow ? "Nothing left in Up next" : "No window set" },
-      ]
-    : [
-        { label: "Logged", value: formatMaybe(numbers.logged), tone: numbers.logged > 0 ? "success" : undefined },
-        { label: "Planned", value: formatMaybe(numbers.planned) },
-        { label: "Available", value: formatMaybe(day.availableMinutes) },
-        { label: "Done", value: `${doneCount}/${totalCount}` },
-      ];
+  const tiles: Tile[] = [
+    { label: "Logged", value: formatMaybe(numbers.logged), tone: numbers.logged > 0 ? "success" : undefined },
+    { label: "Planned", value: formatMaybe(numbers.planned) },
+    { label: "Available", value: formatMaybe(day.availableMinutes) },
+    { label: "Done", value: `${doneCount}/${totalCount}` },
+  ];
 
-  const windowButtonText =
-    day.availableFrom !== null && day.availableMinutes !== null
-      ? `${formatClock(day.availableFrom, mode)} → ${formatClock(day.availableFrom + day.availableMinutes, mode)}`
-      : day.availableMinutes !== null
-        ? formatDuration(day.availableMinutes)
-        : "Set your window";
+  const windowText = hasWindow
+    ? `${formatClock(start, timeMode)} to ${formatClock(start + (day.availableMinutes ?? 0), timeMode)}`
+    : day.availableMinutes !== null
+      ? formatDuration(day.availableMinutes)
+      : "Set your window";
 
   const ariaLabel = [
     `${loggedText} logged`,
-    day.availableMinutes
-      ? hasWindow
-        ? `in a ${formatDuration(day.availableMinutes)} window from ${formatClock(start, mode)} to ${formatClock(start + day.availableMinutes, mode)}`
-        : `of ${formatDuration(day.availableMinutes)} available`
-      : null,
-    nowMinute !== null && !isPast ? `now ${formatClock(nowMinute, mode)}` : null,
+    day.availableMinutes ? (hasWindow ? `window ${windowText}` : `of ${formatDuration(day.availableMinutes)} available`) : null,
+    nowMinute !== null && !isPast ? `now ${formatClock(nowMinute, timeMode)}` : null,
   ]
     .filter(Boolean)
     .join(", ");
 
-  const btn12h = (
-    <button
-      type="button"
-      disabled={!fits}
-      aria-pressed={mode === "12h"}
-      aria-label="Show 12-hour dial"
-      onClick={() => setPref("12h")}
-      className={cn(
-        "tabular rounded-md px-1.5 py-0.5 text-[11px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
-        mode === "12h"
-          ? "bg-surface-3 text-foreground"
-          : "text-muted-foreground enabled:hover:text-foreground"
-      )}
-    >
-      12h
-    </button>
-  );
+  const focused = focusedId ? day.tasks.findIndex((t) => t.id === focusedId) : -1;
+  const focusedTimes = focused < 0 ? "" : taskTimes(segments.filter((s) => s.task === focused), timeMode);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>{isToday ? "Your day" : relativeDayLabel(day.date, today)}</CardTitle>
-        {!readOnly && (
+        {/* Without a window, today has its own button further down. */}
+        {(hasWindow || (!readOnly && !live)) && (
           <CardAction>
-            <Button
-              variant="ghost"
-              size="xs"
-              className="tabular text-muted-foreground"
-              onClick={() => setDialogOpen(true)}
-            >
-              <span>{windowButtonText}</span>
-              <Pencil className="size-3" aria-hidden />
-            </Button>
+            {readOnly ? (
+              <span className="tabular px-2 text-xs text-muted-foreground">{windowText}</span>
+            ) : (
+              <Button
+                variant="ghost"
+                size="xs"
+                className="tabular text-muted-foreground"
+                aria-label={hasWindow ? `Your window, ${windowText}. Change` : undefined}
+                onClick={() => setDialogOpen(true)}
+              >
+                <span>{windowText}</span>
+                <Pencil className="size-3" aria-hidden />
+              </Button>
+            )}
           </CardAction>
         )}
       </CardHeader>
 
-      <Well className="relative p-4">
-        <div
-          role="group"
-          aria-label="Dial"
-          className="absolute top-3 right-3 z-10 flex items-center rounded-lg border border-border bg-card p-0.5"
-        >
-          <button
-            type="button"
-            aria-pressed={mode === "24h"}
-            aria-label="Show 24-hour dial"
-            onClick={() => setPref("24h")}
-            className={cn(
-              "tabular rounded-md px-1.5 py-0.5 text-[11px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
-              mode === "24h"
-                ? "bg-surface-3 text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            24h
-          </button>
-          {fits ? (
-            btn12h
-          ) : (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">{btn12h}</span>
-              </TooltipTrigger>
-              <TooltipContent>
-                Your day is longer than 12 hours, so the dial shows 24 hours.
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </div>
-
-        <div className="-mx-2 flex justify-center pt-2">
+      <Well className="p-4">
+        <div className="flex justify-center">
           <DayClock
             segments={segments}
             start={start}
@@ -225,68 +164,93 @@ export function DayClockCard({
             nowMinute={nowMinute}
             isPast={isPast}
             mode={mode}
+            timeMode={timeMode}
+            taskIds={day.tasks.map((t) => t.id)}
+            focusedId={focusedId}
             ariaLabel={ariaLabel}
           />
         </div>
 
-        <dl className="mt-3 grid grid-cols-4 gap-1.5">
-          {tiles.map((t) => (
-            <div key={t.label} title={t.hint} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-3/60 px-2 py-1.5">
-              <dt className="text-[11px] text-muted-foreground">{t.label}</dt>
-              <dd
-                className={cn(
-                  "tabular truncate text-[13.5px] font-semibold",
-                  t.tone === "brand" && "text-brand",
-                  t.tone === "success" && "text-success",
-                  t.tone === "warning" && "text-warning",
-                  !t.tone && "text-foreground"
-                )}
-              >
-                {t.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-
-        <div className="mt-3 flex flex-col items-center gap-2 text-center empty:hidden">
-          {live &&
-            (hasWindow
-              ? numbers.overBy !== null && (
-                  <span
-                    className={cn(
-                      "tabular rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      numbers.overBy <= 0 ? "bg-success-soft text-success" : "bg-warning-soft text-warning"
-                    )}
-                  >
-                    {numbers.overBy <= 0
-                      ? `${formatMaybe(numbers.workLeft, "0m")} of work fits · ${numbers.overBy === 0 ? "0m" : formatDuration(-numbers.overBy)} spare`
-                      : `${formatDuration(numbers.overBy)} more work than your window`}
-                  </span>
-                )
-              : !readOnly && (
-                  <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
-                    Set your window
-                  </Button>
-                ))}
-
-          {isPast && (
-            <>
-              {day.availableMinutes ? (
-                <p className="text-sm text-muted-foreground">
-                  <span className="tabular text-foreground">
-                    {Math.round((numbers.logged / day.availableMinutes) * 100)}%
-                  </span>{" "}
-                  of your window used
-                </p>
-              ) : null}
-              {carriedCount > 0 && (
-                <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">
-                  {carriedCount} {carriedCount === 1 ? "task" : "tasks"} carried to {nextDayLabel}
-                </span>
-              )}
-            </>
+        {/* The legend, or the task being pointed at and when. Fixed height, so nothing below moves. */}
+        <div className="mt-1.5 flex h-10 items-center justify-center text-center">
+          {focusedTimes ? (
+            <p className="min-w-0 text-xs leading-[1.45]">
+              <span className="block truncate font-medium text-foreground">{day.tasks[focused].title}</span>
+              <span className="tabular block truncate text-muted-foreground">{focusedTimes}</span>
+            </p>
+          ) : (
+            <DialLegend hasOver={segments.some((s) => s.over)} />
           )}
         </div>
+
+        {live ? (
+          <div className="mt-2 border-t border-border pt-3">
+            <dl className="flex items-start justify-between gap-3">
+              <Figure label="of work left" value={formatMaybe(plan?.workLeft ?? 0, "0m")} />
+              {plan?.timeLeft != null ? (
+                <Figure
+                  end
+                  label={`until ${formatClock(plan.windowEnd ?? 0, timeMode)}`}
+                  value={formatMaybe(plan.timeLeft, "0m")}
+                />
+              ) : (
+                <Figure end label="logged" value={loggedText} />
+              )}
+            </dl>
+            {!plan ? (
+              // The browser's clock isn't known on the first paint; keep the room.
+              <div className="h-[104px]" aria-hidden />
+            ) : (
+              <>
+                <div className="mt-2">
+                  <WorkTicks plan={plan} currentId={current?.id ?? null} mode={timeMode} focusedId={focusedId} />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <WorkSentence plan={plan} mode={timeMode} />
+                  {!hasWindow && !readOnly && (
+                    <Button variant="outline" size="sm" onClick={() => setDialogOpen(true)}>
+                      Set your window
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <dl className="mt-2 grid grid-cols-4 gap-1.5">
+            {tiles.map((t) => (
+              <div key={t.label} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-3/60 px-2 py-1.5">
+                <dt className="text-[11px] text-muted-foreground">{t.label}</dt>
+                <dd
+                  className={cn(
+                    "tabular truncate text-[13.5px] font-semibold",
+                    t.tone === "success" ? "text-success" : "text-foreground"
+                  )}
+                >
+                  {t.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
+
+        {isPast && (
+          <div className="mt-3 flex flex-col items-center gap-2 text-center empty:hidden">
+            {day.availableMinutes ? (
+              <p className="text-sm text-muted-foreground">
+                <span className="tabular text-foreground">
+                  {Math.round((numbers.logged / day.availableMinutes) * 100)}%
+                </span>{" "}
+                of your window used
+              </p>
+            ) : null}
+            {carriedCount > 0 && (
+              <span className="rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning">
+                {carriedCount} {carriedCount === 1 ? "task" : "tasks"} carried to {nextDayLabel}
+              </span>
+            )}
+          </div>
+        )}
       </Well>
 
       {dialogOpen && (
@@ -302,6 +266,35 @@ export function DayClockCard({
       )}
     </Card>
   );
+}
+
+function Figure({ label, value, end = false }: { label: string; value: string; end?: boolean }) {
+  return (
+    <div className={cn("flex min-w-0 flex-col-reverse", end && "items-end text-right")}>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("tabular text-[22px] leading-tight font-medium", end ? "text-muted-foreground" : "text-foreground")}>
+        <RollingText value={value} />
+      </dd>
+    </div>
+  );
+}
+
+/** "11:00 am to 11:40 am, then 2:50 pm to 4:40 pm": where a task was logged and where it's planned. */
+function taskTimes(segments: ClockSegment[], mode: DialMode): string {
+  const range = (kind: ClockSegment["kind"]) => {
+    const list = segments.filter((s) => s.kind === kind);
+    return list.length > 0 ? ([list[0].from, list[list.length - 1].to] as const) : null;
+  };
+  const text = (r: readonly [number, number]) => {
+    const [a, b] = [formatClock(r[0], mode), formatClock(r[1], mode)];
+    // "11:00 to 11:40 am": the first am/pm goes when both share it.
+    return `${a.slice(-2) === b.slice(-2) && mode === "12h" ? a.slice(0, -3) : a} to ${b}`;
+  };
+  const logged = range("logged");
+  const planned = range("planned");
+  if (logged && planned) return `${text(logged)}, then ${text(planned)}`;
+  if (logged) return `logged ${text(logged)}`;
+  return planned ? `planned ${text(planned)}` : "";
 }
 
 function WindowDialog({

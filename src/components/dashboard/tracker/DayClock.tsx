@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { animate, motion, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { ease } from "@/lib/motion";
 import { DIAL_SPAN, formatClock, minuteToAngle, type ClockSegment, type DialMode } from "@/lib/day-clock";
-import { formatDuration } from "@/lib/duration";
 import { cn } from "@/lib/utils";
+import { pointsAt } from "./task-focus";
 
 type DayClockProps = {
   segments: ClockSegment[];
@@ -15,24 +15,33 @@ type DayClockProps = {
   nowMinute: number | null;
   isPast: boolean;
   mode: DialMode;
+  /** How the now pill writes the time (the dial can be 24h while times read 12h). */
+  timeMode: DialMode;
+  /** The task each segment's `task` index stands for. */
+  taskIds: string[];
+  /** Only this task's time stays bright. */
+  focusedId: string | null;
   ariaLabel: string;
 };
 
 /*
  * A clock face: hour numbers inside the ring and a real hand from the centre,
  * so "where is now" reads like a watch. The ring is SVG; every piece of text
- * (hour numbers, window start/end, the now pill) is HTML placed over it by
- * percentage, so it stays crisp and never scales below 11px.
+ * (hour numbers, the now pill) is HTML placed over it by percentage, so it
+ * stays crisp and never scales below 11px. The thin outer line is the window.
  */
-const VW = 380;
-const VH = 300;
-const CX = 190;
-const CY = 150;
+const VW = 300;
+const VH = 236;
+const CX = 150;
+const CY = 118;
 const R = 94;
-const STROKE = 14;
+const STROKE = 13;
 
 /** The hour number this close (degrees) to the hand is drawn brighter. */
 const NEAR_HAND = 16;
+
+/** Drawing the whole ring once, when Today opens (seconds). */
+const DRAW_IN = 0.8;
 
 function polar(angleDeg: number, radius: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -57,46 +66,76 @@ function arcPath(m1: number, m2: number, mode: DialMode, radius = R): string {
 }
 
 /**
- * One segment of the ring. When its minutes change (time logged, a task done)
- * both ends glide to the new spot instead of jumping.
+ * One segment of the ring. It draws in from its start when it first shows; when
+ * its minutes change (time logged, a task done) both ends glide to the new spot.
  */
 function Arc({
   from,
   to,
+  delay,
   mode,
   stroke,
   opacity,
+  lit,
+  taskId,
 }: {
   from: number;
   to: number;
+  /** Seconds before it draws in, so the ring fills clockwise. */
+  delay: number;
   mode: DialMode;
   stroke: string;
   opacity: number;
+  lit: boolean;
+  taskId: string;
 }) {
   const reduce = useReducedMotion();
   const start = useMotionValue(from);
-  const end = useMotionValue(to);
+  const end = useMotionValue(from);
+  const drawn = useRef(false);
   useEffect(() => {
-    const opts = { duration: reduce ? 0 : 0.6, ease: ease.out };
+    const opts = { duration: reduce ? 0 : drawn.current ? 0.6 : 0.45, ease: ease.out };
     const a = animate(start, from, opts);
-    const b = animate(end, to, opts);
+    const b = animate(end, to, { ...opts, delay: drawn.current || reduce ? 0 : delay });
+    const done = setTimeout(() => (drawn.current = true), reduce ? 0 : delay * 1000);
     return () => {
+      clearTimeout(done);
       a.stop();
       b.stop();
     };
-  }, [from, to, start, end, reduce]);
+  }, [from, to, delay, start, end, reduce]);
   const d = useTransform(() => arcPath(start.get(), end.get(), mode));
+  // Nothing to see before it starts drawing (a round cap would show as a dot).
+  const visibility = useTransform(() => (end.get() - start.get() < 0.5 ? "hidden" : "visible"));
   return (
     <motion.path
       d={d}
+      {...pointsAt(taskId)}
       stroke={stroke}
       strokeOpacity={opacity}
-      strokeWidth={STROKE}
+      strokeWidth={lit ? STROKE + 3 : STROKE}
       strokeLinecap="round"
       fill="none"
-      style={{ transition: "stroke 0.3s ease-out" }}
+      style={{ visibility, transition: "stroke 0.3s ease-out, stroke-opacity 0.2s ease-out, stroke-width 0.2s ease-out" }}
     />
   );
+}
+
+/** The hand sweeps from the window's start to now when Today opens, then follows the minutes. */
+function Hand({ minute, sweepFrom, mode }: { minute: number; sweepFrom: number; mode: DialMode }) {
+  const reduce = useReducedMotion();
+  const at = useMotionValue(sweepFrom);
+  useEffect(() => {
+    const a = animate(at, minute, { duration: reduce ? 0 : DRAW_IN, ease: ease.out });
+    return () => a.stop();
+  }, [at, minute, reduce]);
+  const d = useTransform(() => {
+    const angle = minuteToAngle(at.get(), mode);
+    const tail = polar(angle + 180, 10);
+    const tip = polar(angle, R - 13);
+    return `M ${tail.x} ${tail.y} L ${tip.x} ${tip.y}`;
+  });
+  return <motion.path d={d} stroke="var(--foreground)" strokeWidth={2.75} strokeLinecap="round" />;
 }
 
 function angleGap(a: number, b: number): number {
@@ -116,26 +155,6 @@ function segmentStyle(seg: ClockSegment, isPast: boolean): { stroke: string; opa
   return { stroke: seg.done ? "var(--success)" : "var(--brand)", opacity: 1 };
 }
 
-/** A time label just outside the ring, pushed away from the dial so it never covers it. */
-function Stamp({ angle, time, caption }: { angle: number; time: string; caption: string }) {
-  const pos = place(angle, R + 30);
-  const side = pos.x > CX + 12 ? "right" : pos.x < CX - 12 ? "left" : "middle";
-  return (
-    <span
-      className={cn(
-        "pointer-events-none absolute flex -translate-y-1/2 flex-col leading-tight whitespace-nowrap",
-        side === "right" && "items-start",
-        side === "left" && "-translate-x-full items-end",
-        side === "middle" && "-translate-x-1/2 items-center"
-      )}
-      style={{ left: pos.left, top: pos.top }}
-    >
-      <span className="tabular text-[13px] font-medium text-foreground">{time}</span>
-      <span className="text-[11px] text-muted-foreground">{caption}</span>
-    </span>
-  );
-}
-
 export function DayClock({
   segments,
   start,
@@ -144,6 +163,9 @@ export function DayClock({
   nowMinute,
   isPast,
   mode,
+  timeMode,
+  taskIds,
+  focusedId,
   ariaLabel,
 }: DayClockProps) {
   const showWindow = hasWindow && available !== null && available > 0;
@@ -156,104 +178,62 @@ export function DayClock({
         : nowMinute
       : null;
 
-  const startAngle = minuteToAngle(start, mode);
-  const endAngle = minuteToAngle(windowEnd, mode);
   const nowAngle = effectiveNow !== null ? minuteToAngle(effectiveNow, mode) : null;
-  // A full 12h window on the 12h dial starts and ends at the same spot: one stamp says both.
-  const sameSpot = showWindow && angleGap(startAngle, endAngle) < 24;
-
-  const hasOver = segments.some((s) => s.over);
-  const pill = nowAngle !== null ? place(nowAngle, R + 34) : null;
+  const pill = nowAngle !== null ? place(nowAngle, R + 13) : null;
+  const dimmed = focusedId !== null && segments.some((s) => taskIds[s.task] === focusedId);
+  const first = segments[0]?.from ?? 0;
 
   return (
-    <div className="w-full max-w-[380px]">
+    <div className="w-full max-w-[300px]">
       <div className="relative" role="img" aria-label={ariaLabel}>
         <svg viewBox={`0 0 ${VW} ${VH}`} className="block h-auto w-full" aria-hidden="true">
           <circle cx={CX} cy={CY} r={R} stroke="var(--surface-3)" strokeWidth={STROKE} fill="none" />
 
           {showWindow && (
             <path
-              d={arcPath(start, windowEnd, mode, R + 13)}
+              d={arcPath(start, windowEnd, mode, R + 11)}
               stroke="var(--muted-foreground)"
-              strokeOpacity={0.6}
-              strokeWidth={2}
+              strokeOpacity={0.7}
+              strokeWidth={1.5}
               strokeLinecap="round"
               fill="none"
             />
           )}
 
-          {/* Minute ticks just inside the ring; the longer ones sit by the numbers. */}
-          {Array.from({ length: 60 }, (_, i) => {
-            const a = i * 6;
-            const major = i % 5 === 0;
-            const p1 = polar(a, major ? R - 17 : R - 14);
-            const p2 = polar(a, R - 11);
+          {segments.map((seg, i) => {
+            const minutes = seg.to - seg.from;
+            if (minutes < 5) return null;
+            // Pulled in by the round caps, so neighbours don't overlap; a short entry becomes a dot.
+            const inset = Math.min(mode === "12h" ? 9 : 18, (minutes - 1) / 2);
+            const s1 = seg.from + inset;
+            const s2 = seg.to - inset;
+            const { stroke, opacity } = segmentStyle(seg, isPast);
+            // Keyed by place + mode: a mode switch redraws, a time change glides.
+            const taskId = taskIds[seg.task];
+            const lit = taskId === focusedId;
             return (
-              <line
-                key={i}
-                x1={p1.x}
-                y1={p1.y}
-                x2={p2.x}
-                y2={p2.y}
-                stroke={major ? "var(--subtle-foreground)" : "var(--border-strong)"}
-                strokeOpacity={major ? 0.7 : 1}
-                strokeWidth={major ? 1.5 : 1}
+              <Arc
+                key={`${mode}-${i}`}
+                from={s1}
+                to={s2}
+                delay={0.1 + Math.min(1, (seg.from - first) / 720) * DRAW_IN}
+                mode={mode}
+                stroke={lit && seg.kind === "planned" && !seg.over ? "var(--foreground)" : stroke}
+                opacity={lit ? 1 : dimmed ? Math.min(opacity, 0.16) : opacity}
+                lit={lit}
+                taskId={taskId}
               />
             );
           })}
 
-          {segments.map((seg, i) => {
-            const s1 = seg.from + 3;
-            const s2 = seg.to - 3;
-            if (s2 - s1 < 7) return null;
-            const { stroke, opacity } = segmentStyle(seg, isPast);
-            // Keyed by place + mode: a mode switch redraws, a time change glides.
-            return <Arc key={`${mode}-${i}`} from={s1} to={s2} mode={mode} stroke={stroke} opacity={opacity} />;
-          })}
-
-          {showWindow &&
-            [startAngle, endAngle].map((a, idx) => {
-              const p1 = polar(a, R - 11);
-              const p2 = polar(a, R + 15);
-              return (
-                <line
-                  key={idx}
-                  x1={p1.x}
-                  y1={p1.y}
-                  x2={p2.x}
-                  y2={p2.y}
-                  stroke="var(--foreground)"
-                  strokeOpacity={0.8}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                />
-              );
-            })}
-
-          {/* The hand: from just behind the centre to the inside of the ring. */}
-          {nowAngle !== null &&
-            (() => {
-              const tail = polar(nowAngle + 180, 10);
-              const tip = polar(nowAngle, R - 9);
-              return (
-                <line
-                  x1={tail.x}
-                  y1={tail.y}
-                  x2={tip.x}
-                  y2={tip.y}
-                  stroke="var(--foreground)"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                />
-              );
-            })()}
+          {effectiveNow !== null && <Hand minute={effectiveNow} sweepFrom={Math.min(start, effectiveNow)} mode={mode} />}
           <circle cx={CX} cy={CY} r={6} fill="var(--foreground)" />
           <circle cx={CX} cy={CY} r={2.5} fill="var(--surface-2)" />
         </svg>
 
         <div aria-hidden="true">
           {FACE[mode].map(({ angle, text }) => {
-            const pos = place(angle, R - 29);
+            const pos = place(angle, R - 24);
             // The number by the hand is brighter and sits on a patch of the well, so the hand passes behind it.
             const near = nowAngle !== null && angleGap(angle, nowAngle) < NEAR_HAND;
             return (
@@ -272,42 +252,30 @@ export function DayClock({
             );
           })}
 
-          {showWindow && available !== null && (
-            <>
-              <Stamp
-                angle={startAngle}
-                time={formatClock(start, mode)}
-                caption={sameSpot ? `start · end ${formatClock(windowEnd, mode)}` : "start"}
-              />
-              {!sameSpot && (
-                <Stamp
-                  angle={endAngle}
-                  time={formatClock(windowEnd, mode)}
-                  caption={`end · ${formatDuration(available)}`}
-                />
-              )}
-            </>
-          )}
-
           {pill && effectiveNow !== null && (
             <span
               className="tabular pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground px-2 py-0.5 text-xs font-medium whitespace-nowrap text-background"
               style={{ left: pill.left, top: pill.top }}
             >
-              {formatClock(effectiveNow, mode)}
+              {formatClock(effectiveNow, timeMode)}
             </span>
           )}
 
         </div>
       </div>
-
-      <ul className="mt-1 flex flex-wrap justify-center gap-x-3.5 gap-y-1" aria-label="Legend">
-        <LegendItem color="var(--success)" label="Done" />
-        <LegendItem color="var(--brand)" label="In progress" />
-        <LegendItem color="color-mix(in oklch, var(--muted-foreground) 45%, transparent)" label="Planned" />
-        {hasOver && <LegendItem color="var(--warning)" label="Past your window" />}
-      </ul>
     </div>
+  );
+}
+
+/** What the ring's colours mean. The card swaps it for the task being pointed at. */
+export function DialLegend({ hasOver }: { hasOver: boolean }) {
+  return (
+    <ul className="flex flex-wrap justify-center gap-x-3.5 gap-y-1" aria-label="Legend">
+      <LegendItem color="var(--success)" label="Done" />
+      <LegendItem color="var(--brand)" label="In progress" />
+      <LegendItem color="color-mix(in oklch, var(--muted-foreground) 45%, transparent)" label="Planned" />
+      {hasOver && <LegendItem color="var(--warning)" label="Past your window" />}
+    </ul>
   );
 }
 

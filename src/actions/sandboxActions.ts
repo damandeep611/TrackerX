@@ -11,6 +11,7 @@ import { getUserToday } from "@/lib/user-today";
 import {
   parseInput,
   tryParseInput,
+  zDateKey,
   zId,
   zLocalDate,
   zOptionalText,
@@ -23,6 +24,7 @@ import {
   type NewSandboxLog,
   type SandboxLog,
   type SandboxOverview,
+  type SandboxRuler,
   type SandboxSummary,
 } from "@/types/sandbox";
 
@@ -100,6 +102,42 @@ export async function getSandboxes(): Promise<{ today: string; sandboxes: Sandbo
       };
     }),
   };
+}
+
+/** Newest sessions the list page draws, over all sandboxes; older time shows as one block. */
+const RULER_LOG_LIMIT = 4000;
+
+/** Every sandbox's sessions and named milestones, for the rulers on the list page. */
+export async function getSandboxRulers(): Promise<Record<string, SandboxRuler>> {
+  const userId = await requireUser();
+  const mine = eq(sandboxes.userId, userId);
+  const [ids, logs, milestones] = await Promise.all([
+    db.select({ id: sandboxes.id }).from(sandboxes).where(mine),
+    db
+      .select({ sandboxId: sandboxLogs.sandboxId, day, minutes: sandboxLogs.minutes })
+      .from(sandboxLogs)
+      .innerJoin(sandboxes, eq(sandboxLogs.sandboxId, sandboxes.id))
+      .where(mine)
+      .orderBy(desc(sandboxLogs.loggedDate), desc(sandboxLogs.createdAt))
+      .limit(RULER_LOG_LIMIT),
+    db
+      .select({
+        sandboxId: sandboxMilestones.sandboxId,
+        hourMark: sandboxMilestones.hourMark,
+        label: sandboxMilestones.label,
+      })
+      .from(sandboxMilestones)
+      .innerJoin(sandboxes, eq(sandboxMilestones.sandboxId, sandboxes.id))
+      .where(mine)
+      .orderBy(sandboxMilestones.hourMark),
+  ]);
+
+  const rulers: Record<string, SandboxRuler> = Object.fromEntries(
+    ids.map(({ id }) => [id, { sessions: [], milestones: [] }])
+  );
+  for (const l of logs.reverse()) rulers[l.sandboxId]?.sessions.push([l.day, l.minutes]);
+  for (const { sandboxId, ...m } of milestones) rulers[sandboxId]?.milestones.push(m);
+  return rulers;
 }
 
 export async function createSandbox(data: {
@@ -268,6 +306,30 @@ export async function logSandboxSession(data: NewSandboxLog): Promise<Result<{ l
       title: input.title,
       minutes: input.minutes,
       loggedDate: startOf(input.date),
+    })
+    .returning();
+  return { success: true, log: toLog(row) };
+}
+
+const restoreInput = logInput.extend({ date: zDateKey, createdAt: z.iso.datetime() });
+
+/** Put a deleted session back as it was, on any past day (Undo after deleting). */
+export async function restoreSandboxLog(
+  data: NewSandboxLog & { createdAt: string }
+): Promise<Result<{ log: SandboxLog }>> {
+  const userId = await requireUser();
+  const input = tryParseInput(restoreInput, data);
+  if (!input) return fail("Invalid session");
+  if (!(await ownsSandbox(input.sandboxId, userId))) return fail("Sandbox not found");
+
+  const [row] = await db
+    .insert(sandboxLogs)
+    .values({
+      sandboxId: input.sandboxId,
+      title: input.title,
+      minutes: input.minutes,
+      loggedDate: startOf(input.date),
+      createdAt: new Date(input.createdAt),
     })
     .returning();
   return { success: true, log: toLog(row) };

@@ -23,6 +23,16 @@ export interface SandboxMilestone {
   label: string;
 }
 
+/**
+ * What the list page draws its rulers from, per sandbox id. Separate from
+ * `SandboxSummary`, which the sidebar loads on every page.
+ */
+export interface SandboxRuler {
+  /** Sessions as [date, minutes], oldest → newest. May miss the oldest ones. */
+  sessions: [date: string, minutes: number][];
+  milestones: SandboxMilestone[];
+}
+
 /** The detail page header: sandbox, trend/streak/pace insights and named milestones. */
 export interface SandboxOverview {
   sandbox: { id: string; name: string; targetHours: number; icon: string | null; createdAt: string };
@@ -37,6 +47,8 @@ export interface SandboxLog {
   /** The user's local calendar date, "YYYY-MM-DD". */
   date: string;
   createdAt: string; // ISO
+  /** Set in the browser on a session just logged: stays the same when the saved id replaces the temporary one. */
+  key?: string;
 }
 
 export type NewSandboxLog = {

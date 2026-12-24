@@ -11,7 +11,6 @@ import {
   Check,
   ChevronDown,
   CornerDownLeft,
-  CornerDownRight,
   GripVertical,
   ListChecks,
   MoreHorizontal,
@@ -36,7 +35,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ProgressBar, RollingText } from "@/components/ui/metric";
+import { formatClock, type DayPlan, type DialMode } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
 import { blockLadder, daysAgoLabel, formatShortDate, splitTitleTime } from "@/lib/tracker";
@@ -53,15 +52,25 @@ import { BlockChips, ladderPreview } from "./BlockChips";
 import { DONE_PANEL_SHIFT, DonePanel, DrawnCheck, doneSuggestion, StrikeLine, useSettle } from "./DonePanel";
 import { DurationField, InlineText } from "./fields";
 import { SkillChip, SkillLinkItems, useSkillOptions } from "./SkillLink";
+import { pointsAt, useIsTaskFocused } from "./task-focus";
+import { TaskTicks } from "./Ticks";
+import { TimeCell } from "./TimeCell";
+import { useRowGlide } from "./useRowGlide";
 
 /**
- * Desktop columns: # / grip · check · task · est / actual · actions.
+ * Columns: when (or # / grip) · check · task · time · actions. With start times
+ * the first column stays on phones too; without them it's the number, from `sm` up.
  * The actions column holds ⋯, or ▶ + ⋯ when tasks can be started from the list.
  * Every cell centres on the first 28px line (h-7) so the row reads as one line.
  */
-const GRID_BASE = "sm:grid sm:items-start sm:gap-x-1.5";
-const GRID_ONE_ACTION = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_1.75rem]");
-const GRID_TWO_ACTIONS = cn(GRID_BASE, "sm:grid-cols-[1.5rem_1.75rem_minmax(0,1fr)_10rem_3.625rem]");
+const GRID = "grid items-start gap-x-2 sm:gap-x-3";
+const GRID_NUMBERED = cn(GRID, "grid-cols-[1.25rem_minmax(0,1fr)_auto_1.75rem]");
+const GRID_ONE_ACTION = cn(GRID_NUMBERED, "sm:grid-cols-[1.5rem_1.25rem_minmax(0,1fr)_auto_1.75rem]");
+const GRID_TWO_ACTIONS = cn(GRID_NUMBERED, "sm:grid-cols-[1.5rem_1.25rem_minmax(0,1fr)_auto_3.625rem]");
+const GRID_TIMED = cn(
+  GRID,
+  "grid-cols-[2.5rem_1.25rem_minmax(0,1fr)_auto_1.75rem] sm:grid-cols-[3.9rem_1.25rem_minmax(0,1fr)_auto_3.625rem]"
+);
 
 /** Row actions show on hover/focus where there is hover, and always on touch. */
 const REVEAL_ON_HOVER = cn(
@@ -100,6 +109,7 @@ export function TaskTable({
   current = null,
   onReleaseCurrent,
   fitMarker,
+  schedule = null,
   footer,
   logRoom = null,
   bare = false,
@@ -125,6 +135,11 @@ export function TaskTable({
   onReleaseCurrent?: () => void;
   /** Up next on today: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
   fitMarker?: { count: number; label: string } | null;
+  /**
+   * Today with start times on: when each task would start, and the window's end between them.
+   * No plan until the browser's clock is known; the column is there already, so nothing moves.
+   */
+  schedule?: { plan: DayPlan | null; mode: DialMode } | null;
   /** Shown under the list, also while collapsed (the Done card holds Wrap up). */
   footer?: ReactNode;
   /** Minutes the day can still take (`dayLogRoom`), for the done panel; null = not known. */
@@ -135,7 +150,8 @@ export function TaskTable({
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const done = tasks.filter((t) => t.done).length;
   const twoActions = !readOnly && !!onMakeCurrent;
-  const grid = twoActions ? GRID_TWO_ACTIONS : GRID_ONE_ACTION;
+  const timed = schedule !== null;
+  const grid = timed ? GRID_TIMED : twoActions ? GRID_TWO_ACTIONS : GRID_ONE_ACTION;
 
   const move = (id: string, by: -1 | 1) => {
     if (!reorderable) return;
@@ -158,7 +174,7 @@ export function TaskTable({
     ) : null;
 
   // A hairline after the tasks that fit today (before the first row when none do).
-  const fitLine = fitMarker && tasks.length > 0 && (
+  const fitLine = !timed && fitMarker && tasks.length > 0 && (
     <div
       key="fit-line"
       role="note"
@@ -170,18 +186,44 @@ export function TaskTable({
     </div>
   );
 
+  // With start times: the window's end sits before the first task that would start after it.
+  const plan = schedule?.plan ?? null;
+  const planned = new Map(plan?.items.map((i) => [i.id, i]));
+  const windowEnd = plan?.windowEnd ?? null;
+  const firstLate =
+    windowEnd === null ? -1 : tasks.findIndex((t) => (planned.get(t.id)?.earliest ?? 0) >= windowEnd);
+  const endLine = schedule && windowEnd !== null && tasks.length > 0 && (
+    <div key="window-end" role="note" className={cn(grid, "items-center px-2 py-1.5 text-xs", firstLate < 0 ? "text-muted-foreground" : "text-warning")}>
+      <ClockText minute={windowEnd} mode={schedule.mode} className="text-right" />
+      <span aria-hidden className="mx-auto size-2 rotate-45 rounded-[2px] bg-current" />
+      <span>Your window ends</span>
+    </div>
+  );
+  const startOf = (id: string) =>
+    schedule
+      ? {
+          known: plan !== null,
+          at: planned.get(id)?.at ?? null,
+          minutes: planned.get(id)?.minutes ?? 0,
+          late: windowEnd !== null && (planned.get(id)?.earliest ?? 0) >= windowEnd,
+          mode: schedule.mode,
+        }
+      : null;
+
   const rows = (
     <AnimatePresence initial={false}>
       {fitMarker?.count === 0 && fitLine}
       {tasks.flatMap((task, i) => [
+        i === firstLate ? endLine : null,
         <TaskRow
           key={task.id}
           task={task}
           index={i}
-          inFit={!!fitMarker && i < fitMarker.count}
+          inFit={!timed && !!fitMarker && i < fitMarker.count}
+          start={startOf(task.id)}
+          tail={i < tasks.length - 1 || (windowEnd !== null && firstLate < 0)}
           count={tasks.length}
           grid={grid}
-          twoActions={twoActions}
           dayDate={dayDate}
           readOnly={readOnly}
           reorderable={reorderable}
@@ -195,6 +237,7 @@ export function TaskTable({
         />,
         fitMarker && fitMarker.count > 0 && i === fitMarker.count - 1 ? fitLine : null,
       ])}
+      {firstLate < 0 && endLine}
     </AnimatePresence>
   );
 
@@ -208,11 +251,12 @@ export function TaskTable({
           index={0}
           count={1}
           grid={grid}
-          twoActions={twoActions}
           dayDate={dayDate}
           readOnly={readOnly}
           reorderable={false}
           logRoom={logRoom}
+          start={startOf(current.id)}
+          tail={tasks.length > 0}
           isCurrent
           onRelease={onReleaseCurrent}
           onUpdate={(patch) => actions.updateTask(current.id, patch)}
@@ -228,23 +272,7 @@ export function TaskTable({
 
   const content = (
         <>
-          <Well className="p-1.5 sm:p-2">
-            {!isEmpty && (
-              <div
-                aria-hidden
-                className={cn(
-                  grid,
-                  "hidden px-2 pt-1 pb-2 text-[11px] font-medium text-subtle-foreground sm:grid"
-                )}
-              >
-                <span className="text-center">#</span>
-                <span />
-                <span>Task</span>
-                <span className="tabular pr-1.5 text-right">est / actual</span>
-                <span />
-              </div>
-            )}
-
+          <Well className="p-1.5">
             {pinned}
             {reorderable ? (
               <Reorder.Group
@@ -261,18 +289,17 @@ export function TaskTable({
             )}
 
             {!readOnly && showAdd && (
-              <AddTaskRow grid={grid} onAdd={actions.addTask} first={isEmpty} autoFocus={autoFocusAdd} />
+              <AddTaskRow onAdd={actions.addTask} first={isEmpty} autoFocus={autoFocusAdd} />
             )}
             {(readOnly || !showAdd) && isEmpty && (
               <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
             )}
           </Well>
 
-          {!readOnly && reorderable && tasks.length > 0 && (
-            <p className="hidden px-3 pb-2 text-[11px] text-subtle-foreground sm:block">
-              Click any cell to edit · drag the number or <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> to reorder ·
-              times like <span className="tabular">45m</span>, <span className="tabular">1h 30m</span>,{" "}
-              <span className="tabular">1:45</span>
+          {!readOnly && reorderable && tasks.length > 1 && (
+            <p className="hidden px-3 text-[11px] text-subtle-foreground dark:text-muted-foreground/80 sm:block">
+              Click a title or time to edit it. Drag the {timed ? "start time" : "number"} or press <kbd>Alt</kbd>+
+              <kbd>↑</kbd>/<kbd>↓</kbd> to reorder.
             </p>
           )}
         </>
@@ -326,9 +353,10 @@ function TaskRow({
   task,
   index,
   inFit = false,
+  start,
+  tail,
   count,
   grid,
-  twoActions,
   dayDate,
   readOnly,
   reorderable,
@@ -346,9 +374,12 @@ function TaskRow({
   index: number;
   /** Part of the run that fits today: a faint bracket line on the left. */
   inFit?: boolean;
+  /** Start times on: when it would start (null = depends on a task with no estimate) and the time still on it. */
+  start: { known: boolean; at: number | null; minutes: number; late: boolean; mode: DialMode } | null;
+  /** Something follows it: the line between start times runs on to the next row. */
+  tail: boolean;
   count: number;
   grid: string;
-  twoActions: boolean;
   dayDate?: string;
   readOnly?: boolean;
   reorderable: boolean;
@@ -378,8 +409,24 @@ function TaskRow({
     else if (doneSuggestion(task) === 0) settle(task.id, 0);
     else setPanelOpen((o) => !o);
   };
-  const over =
-    task.estimateMinutes && task.actualMinutes ? task.actualMinutes - task.estimateMinutes : 0;
+  const lit = useIsTaskFocused(task.id);
+
+  // Starting or pausing a task: the new row glides in from where the old one was.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const glide = useRowGlide(rowRef, task.id);
+  const makeCurrent = onMakeCurrent && (() => {
+    glide();
+    onMakeCurrent();
+  });
+  const release = onRelease && (() => {
+    glide();
+    onRelease();
+  });
+
+  const showBlocks = !!task.blockSize && !task.done && !settling;
+  const linesUnder = (showBlocks ? 1 : 0) + (isCurrent && !task.done ? 1 : 0);
+  /** Blocks and the current row's strip run under the title to the row's end. */
+  const underTitle = start ? "col-start-3 -col-end-1" : "col-start-2 -col-end-1 sm:col-start-3";
 
   // Blocks follow the estimate; with none yet, one full ladder becomes the estimate.
   const setBlocks = (preset: number | null) =>
@@ -414,14 +461,19 @@ function TaskRow({
   );
 
   const rowClassName = cn(
-    "group relative rounded-lg px-2 py-1 transition-[background-color,box-shadow] duration-150",
+    "group relative rounded-lg px-2 py-1.5 transition-[background-color,box-shadow] duration-150",
     "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
+    lit && !isCurrent && "bg-card/70 dark:bg-surface-3/40",
     isCurrent && "mb-1 bg-brand-soft hover:bg-brand-soft focus-within:bg-brand-soft dark:hover:bg-brand-soft dark:focus-within:bg-brand-soft",
     dragging && "z-10 bg-card shadow-raised ring-1 ring-border-strong dark:bg-surface-3"
   );
 
   const rowContent = (
-    <div className={cn(grid, "flex flex-wrap items-start gap-x-2 gap-y-1")}>
+    <div
+      className={cn(grid, "gap-y-1")}
+      // Longer tasks stand a little taller, so the list reads like the day.
+      style={start && !isCurrent ? { minHeight: 28 + Math.min(start.minutes, 150) * 0.25 } : undefined}
+    >
       {/* Number; becomes the drag handle on hover. */}
       {reorderable ? (
         <button
@@ -435,26 +487,38 @@ function TaskRow({
           }}
           aria-label={`Drag to reorder ${task.title}`}
           className={cn(
-            "relative hidden h-7 w-6 shrink-0 items-center justify-center rounded-md text-subtle-foreground sm:flex",
+            "relative h-7 shrink-0 items-center rounded-md outline-none",
+            start ? "flex w-full justify-end" : "hidden w-6 justify-center text-subtle-foreground sm:flex",
+            "group/grip",
             !readOnly && "cursor-grab touch-none hover:bg-surface-3 active:cursor-grabbing"
           )}
         >
           <span
             className={cn(
               "tabular text-xs transition-opacity",
-              !readOnly && "group-hover:opacity-0",
+              // The start time stays readable until you're on it; a plain number gives way sooner.
+              !readOnly && (start ? "group-hover/grip:opacity-0" : "group-hover:opacity-0"),
               task.done && "opacity-60"
             )}
           >
-            {index + 1}
+            {start ? <StartTime start={start} /> : index + 1}
           </span>
           {!readOnly && (
-            <GripVertical className="absolute size-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
+            <GripVertical
+              className={cn(
+                "absolute size-3.5 opacity-0 transition-opacity",
+                start ? "right-1.5 group-hover/grip:opacity-100" : "group-hover:opacity-100"
+              )}
+            />
           )}
         </button>
       ) : isCurrent ? (
-        <span title="In progress" className="hidden h-7 w-6 shrink-0 items-center justify-center sm:flex">
+        <span
+          title="In progress"
+          className={cn("h-7 items-center", start ? "flex justify-end gap-2" : "hidden w-6 justify-center sm:flex")}
+        >
           <LiveDot />
+          {start && <span className="tabular text-xs font-medium text-brand">now</span>}
         </span>
       ) : (
         <span
@@ -468,126 +532,94 @@ function TaskRow({
         </span>
       )}
 
-        <DoneToggle
-          done={task.done || settling}
-          disabled={readOnly}
-          title={task.title}
-          triggerId={task.id}
-          onToggle={toggleDone}
-        />
+        <span
+          className="relative flex justify-center self-stretch"
+          // Down past the blocks and the current row's strip, so the line reaches the next task.
+          style={start && linesUnder > 0 ? { gridRow: `1 / span ${linesUnder + 1}`, gridColumn: 2 } : undefined}
+        >
+          {start && tail && (
+            <span
+              aria-hidden
+              className={cn(
+                "absolute top-[25px] left-1/2 w-px -translate-x-1/2",
+                isCurrent ? "-bottom-[13px] bg-brand/70" : "-bottom-[10px] bg-border-strong"
+              )}
+            />
+          )}
+          <DoneToggle
+            done={task.done || settling}
+            disabled={readOnly}
+            title={task.title}
+            triggerId={task.id}
+            onToggle={toggleDone}
+          />
+        </span>
 
-        {/* Task title: wraps onto more lines when long; titles run 80% of body size to keep the list compact. */}
+        {/* Title (wraps when long), then a quiet line with the skill and how old it is. */}
         <motion.div
-          className={cn("min-w-0 flex-1 sm:pr-0", twoActions ? "pr-16" : "pr-9")}
-          animate={{ opacity: task.done ? 0.55 : 1 }}
+          className="min-w-0"
+          animate={{ opacity: task.done ? 0.6 : 1 }}
           transition={{ duration: duration.slow, ease: ease.out }}
         >
-          {/* On phones the skill chip drops under the title. */}
-          <div className="flex min-h-7 min-w-0 items-start gap-2 py-[3px] max-sm:flex-wrap max-sm:gap-y-1">
-            {isCurrent && (
+          <div className="flex min-h-7 min-w-0 items-start gap-1.5 py-[3px]">
+            {isCurrent && !start && (
               <span className="flex h-[21px] items-center sm:hidden">
                 <LiveDot />
               </span>
             )}
-            <span className={cn("relative min-w-0 flex-1", isCurrent ? "max-sm:basis-[80%]" : "max-sm:basis-full")}>
-            <InlineText
-              value={task.title}
-              onCommit={(title) => onUpdate({ title })}
-              wrap
-              required
-              readOnly={readOnly}
-              maxLength={MAX_TRACKER_TITLE_LENGTH}
-              aria-label="Task"
-              className={cn(
-                "text-[11.5px] leading-[17px] font-medium text-foreground transition-colors duration-300",
-                (task.done || settling) && "text-muted-foreground"
-              )}
-            />
-            {settling && <StrikeLine />}
+            <span className="relative min-w-0 flex-1">
+              <InlineText
+                value={task.title}
+                onCommit={(title) => onUpdate({ title })}
+                wrap
+                required
+                readOnly={readOnly}
+                maxLength={MAX_TRACKER_TITLE_LENGTH}
+                aria-label="Task"
+                className={cn(
+                  "text-sm leading-[19px] font-medium text-foreground transition-colors duration-300",
+                  (task.done || settling) && "text-muted-foreground"
+                )}
+              />
+              {settling && <StrikeLine />}
             </span>
-            <SkillChip
-              value={task}
-              onChange={onUpdate}
-              readOnly={readOnly}
-              showEmpty={!task.done}
-              title={task.title}
-              emptyClassName={cn(REVEAL_ON_HOVER, "hidden sm:inline-flex")}
-            />
-            {task.carriedFrom && (
-              <span
-                title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}
-                className="mt-0.5 hidden shrink-0 items-center gap-1 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground sm:inline-flex"
-              >
-                <CornerDownRight className="size-3" aria-hidden />
-                {dayDate ? daysAgoLabel(task.carriedFrom, dayDate, true) : formatShortDate(task.carriedFrom)}
-              </span>
+            {!task.skillId && (
+              <SkillChip
+                value={task}
+                onChange={onUpdate}
+                readOnly={readOnly}
+                showEmpty={!task.done}
+                title={task.title}
+                emptyClassName={cn(REVEAL_ON_HOVER, "mt-px hidden sm:inline-flex")}
+              />
             )}
           </div>
-          {task.blockSize && !task.done && !settling && (
-            <BlockChips
-              task={task}
-              readOnly={readOnly}
-              logRoom={logRoom}
-              onLog={(m) =>
-                onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, (task.actualMinutes ?? 0) + m) })
-              }
-              onFinish={(m) => settle(task.id, m)}
-            />
+          {(task.skillId || task.carriedFrom) && (
+            <div className="flex flex-wrap items-center gap-x-3 pb-0.5 text-xs text-muted-foreground">
+              {task.skillId && (
+                <SkillChip
+                  value={task}
+                  onChange={onUpdate}
+                  readOnly={readOnly}
+                  title={task.title}
+                  className="max-w-full bg-transparent px-0 text-xs"
+                />
+              )}
+              {task.carriedFrom && (
+                <span title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}>
+                  from {dayDate ? daysAgoLabel(task.carriedFrom, dayDate) : formatShortDate(task.carriedFrom)}
+                </span>
+              )}
+            </div>
           )}
         </motion.div>
 
-        {/* Times: "est / actual" in one column; under the title on phones. */}
-        <div
-          className={cn(
-            "flex w-full items-center gap-0.5 pl-[1.625rem] sm:w-auto sm:flex-col sm:items-end sm:gap-0 sm:pl-0",
-            task.done && "opacity-60"
-          )}
-        >
-          <div className="tabular flex items-center justify-end text-[13px]">
-            <DurationField
-              value={task.estimateMinutes}
-              onCommit={(m) => onUpdate({ estimateMinutes: m })}
-              readOnly={readOnly}
-              placeholder="est"
-              aria-label={`Estimate for ${task.title}`}
-              className="w-[4.25rem] text-muted-foreground max-sm:text-left"
-            />
-            <span className="px-0.5 text-subtle-foreground" aria-hidden>
-              /
-            </span>
-            <span className="relative">
-              {/* A brief wash each time the actual time changes (not on first render). */}
-              <AnimatePresence initial={false}>
-                <motion.span
-                  key={task.actualMinutes ?? 0}
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 rounded-md bg-brand-soft"
-                  initial={{ opacity: 1 }}
-                  animate={{ opacity: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 1, ease: "easeOut" }}
-                />
-              </AnimatePresence>
-              <DurationField
-                value={task.actualMinutes}
-                onCommit={(m) => onUpdate({ actualMinutes: m })}
-                readOnly={readOnly}
-                placeholder={readOnly ? "—" : "add"}
-                aria-label={`Actual time for ${task.title}`}
-                className={cn("relative w-[4.25rem] text-left", task.actualMinutes ? "font-medium" : "")}
-              />
-            </span>
-          </div>
-          {over !== 0 && !isCurrent && (
-            <span className="tabular px-1.5 text-[11px] text-subtle-foreground" title="Compared with the estimate">
-              {over > 0 ? "+" : "−"}
-              {formatDuration(Math.abs(over))}
-            </span>
-          )}
+        <div className={cn(task.done && "opacity-70")}>
+          <TimeCell task={task} readOnly={readOnly} onUpdate={onUpdate} />
         </div>
 
         {!readOnly && (
-          <div className="absolute top-1 right-1.5 flex items-center justify-end gap-0.5 sm:static">
+          <div className="flex h-7 items-center justify-end gap-0.5">
             {isCurrent && onRelease ? (
               <Button
                 type="button"
@@ -595,8 +627,9 @@ function TaskRow({
                 variant="ghost"
                 aria-label={`Stop working on ${task.title}`}
                 title="Back to Up next"
-                onClick={onRelease}
-                className="text-brand hover:text-brand"
+                onClick={release}
+                // Phones: in the ⋯ menu, so the title keeps its room.
+                className="text-brand hover:text-brand max-sm:hidden"
               >
                 <Pause className="size-3.5" fill="currentColor" aria-hidden />
               </Button>
@@ -608,8 +641,8 @@ function TaskRow({
                   variant="ghost"
                   aria-label={`Start ${task.title}`}
                   title="Start: pin it on top"
-                  onClick={onMakeCurrent}
-                  className={cn(REVEAL_ON_HOVER, "hover:text-brand")}
+                  onClick={makeCurrent}
+                  className={cn(REVEAL_ON_HOVER, "hover:text-brand max-sm:hidden")}
                 >
                   <Play className="size-3.5" aria-hidden />
                 </Button>
@@ -622,14 +655,31 @@ function TaskRow({
               canDown={index < count - 1}
               onToggle={toggleDone}
               onMove={onMove}
-              onMakeCurrent={onMakeCurrent}
-              onRelease={isCurrent ? onRelease : undefined}
+              onMakeCurrent={makeCurrent}
+              onRelease={isCurrent ? release : undefined}
               onToBacklog={onToBacklog}
               onBlocks={task.done ? undefined : setBlocks}
               onLink={onUpdate}
               onDelete={onDelete}
             />
           </div>
+        )}
+
+        {showBlocks && (
+          <div className={cn(underTitle, "pb-1")}>
+            <BlockChips
+              task={task}
+              readOnly={readOnly}
+              logRoom={logRoom}
+              onLog={(m) =>
+                onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, (task.actualMinutes ?? 0) + m) })
+              }
+              onFinish={(m) => settle(task.id, m)}
+            />
+          </div>
+        )}
+        {isCurrent && !task.done && (
+          <NowStrip task={task} readOnly={readOnly} logRoom={logRoom} onUpdate={onUpdate} className={underTitle} />
         )}
     </div>
   );
@@ -653,9 +703,6 @@ function TaskRow({
           transition={{ duration: 0.32, ease: ease.out }}
         >
           {rowContent}
-          {isCurrent && !task.done && (
-            <NowStrip task={task} readOnly={readOnly} logRoom={logRoom} onUpdate={onUpdate} />
-          )}
         </motion.div>
       </div>
       <AnimatePresence>
@@ -664,7 +711,7 @@ function TaskRow({
             key="done-panel"
             task={task}
             dayRoom={logRoom}
-            className={isCurrent ? "top-0.5 h-8" : "inset-y-0.5"}
+            className="top-0.5 h-9"
             onCancel={() => setPanelOpen(false)}
             onComplete={(m) => {
               setPanelOpen(false);
@@ -679,6 +726,8 @@ function TaskRow({
   if (!reorderable) {
     return (
       <motion.div
+        ref={rowRef}
+        {...pointsAt(task.id)}
         onKeyDown={onKeyDown}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0, transition: { duration: duration.base, ease: ease.out } }}
@@ -694,6 +743,8 @@ function TaskRow({
   return (
     <Reorder.Item
       as="div"
+      ref={rowRef}
+      {...pointsAt(task.id)}
       value={task}
       dragListener={false}
       dragControls={controls}
@@ -709,6 +760,31 @@ function TaskRow({
       {rowBody}
     </Reorder.Item>
   );
+}
+
+/** "2:05 pm"; phones drop the am/pm to save room. */
+function ClockText({ minute, mode, className }: { minute: number; mode: DialMode; className?: string }) {
+  const [time, period] = formatClock(minute, mode).split(" ");
+  return (
+    <span className={cn("tabular whitespace-nowrap", className)}>
+      {time}
+      {period && <span className="max-sm:hidden"> {period}</span>}
+    </span>
+  );
+}
+
+/** When a task would start; "later" once a task before it has no estimate. */
+function StartTime({ start }: { start: { known: boolean; at: number | null; late: boolean; mode: DialMode } }) {
+  const tone = start.late ? "text-warning" : "text-muted-foreground";
+  if (!start.known) return null;
+  if (start.at === null) {
+    return (
+      <span className={tone} title="A task before it has no estimate, so its start isn't known.">
+        later
+      </span>
+    );
+  }
+  return <ClockText minute={start.at} mode={start.mode} className={tone} />;
 }
 
 /** "In progress": a brand dot with a slow ring that breathes out (still with reduced motion). */
@@ -736,51 +812,43 @@ const QUICK_ADD = [
 ];
 
 /**
- * Under the current row: logged of estimate, a progress bar and quick-add
- * buttons. It unfolds when a task becomes current; time added floats up from
- * the button, the number rolls and the bar glows.
+ * Under the current row: its time as ticks, and quick-add buttons. It unfolds
+ * when a task becomes current; time added floats up from the button, the row's
+ * number rolls and the new ticks light one after another.
  */
 function NowStrip({
   task,
   readOnly,
   logRoom,
   onUpdate,
+  className,
 }: {
   task: TrackerTask;
   readOnly?: boolean;
   logRoom: number | null;
   onUpdate: (patch: Partial<TrackerTask>) => void;
+  className?: string;
 }) {
   // Key restarts the float on each press.
   const [float, setFloat] = useState<{ key: number; index: number } | null>(null);
   const actual = task.actualMinutes ?? 0;
   const estimate = task.estimateMinutes ?? 0;
-  const left = Math.max(0, estimate - actual);
-
   return (
     <motion.div
-      className="overflow-hidden"
+      // Clips while it unfolds; the padding leaves the "+15m" room to float up.
+      className={cn("-mt-3 overflow-hidden pt-3", className)}
       initial={{ height: 0, opacity: 0 }}
       animate={{ height: "auto", opacity: 1 }}
       transition={{ duration: 0.3, delay: 0.12, ease: ease.out }}
     >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-0.5 pb-1 pl-[1.625rem] sm:pr-1 sm:pl-16">
-        <div className="tabular flex min-w-48 flex-1 items-center gap-3 text-xs text-muted-foreground">
-          <span className="shrink-0">
-            <RollingText value={actual > 0 ? formatDuration(actual) : "0m"} className="font-medium text-foreground" />
-            {estimate > 0 ? ` of ${formatDuration(estimate)}` : " logged"}
-          </span>
-          <ProgressBar
-            value={actual}
-            max={estimate > 0 ? estimate : Math.max(actual, 1)}
-            label={`Progress on ${task.title}`}
-            glowOnChange
-            className="flex-1"
-          />
-          {estimate > 0 && <span className="shrink-0">{formatDuration(left) || "0m"} left</span>}
-        </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pb-1">
+        <TaskTicks
+          actual={actual}
+          estimate={estimate}
+          label={`${task.title}: ${formatDuration(actual) || "0m"} logged${estimate > 0 ? ` of ${formatDuration(estimate)}` : ""}`}
+        />
         {!readOnly && (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1 max-sm:ml-0">
             {QUICK_ADD.map((item, index) => {
               const full = logRoom !== null && item.minutes > logRoom;
               return (
@@ -791,7 +859,7 @@ function NowStrip({
                     variant="secondary"
                     disabled={full}
                     title={full ? "Doesn't fit in the day's logged time" : `Log ${item.label.slice(1)} on this task`}
-                    className="tabular h-6 rounded-full px-2.5 enabled:active:scale-95"
+                    className="tabular h-7 rounded-full px-3 enabled:active:scale-95"
                     onClick={() => {
                       onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, actual + item.minutes) });
                       setFloat({ key: Date.now(), index });
@@ -849,10 +917,10 @@ function DoneToggle({
       disabled={disabled}
       onClick={onToggle}
       className={cn(
-        "group/check relative mt-[5px] flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-[background-color,border-color,transform] duration-200 focus-visible:ring-[3px] focus-visible:ring-ring enabled:active:scale-90 sm:mx-auto",
+        "group/check relative mt-[5px] flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] outline-none transition-[background-color,border-color,transform] duration-200 focus-visible:ring-[3px] focus-visible:ring-ring enabled:active:scale-90",
         done
           ? "border-success bg-success text-white"
-          : "border-border-strong bg-transparent enabled:hover:border-success/70 enabled:hover:bg-success-soft",
+          : "border-muted-foreground/45 bg-transparent enabled:hover:border-success/70 enabled:hover:bg-success-soft",
         disabled && "cursor-default"
       )}
     >
@@ -1026,12 +1094,10 @@ export const ADD_TASK_INPUT_ID = "tracker-add-task";
 const NO_LINK: SkillLink = { skillId: null, skillTag: null };
 
 function AddTaskRow({
-  grid,
   onAdd,
   first,
   autoFocus,
 }: {
-  grid: string;
   onAdd: TrackerDayActions["addTask"];
   first: boolean;
   autoFocus?: boolean;
@@ -1071,18 +1137,11 @@ function AddTaskRow({
         e.preventDefault();
         submit();
       }}
-      className={cn(
-        grid,
-        "mt-1 flex items-center gap-2 rounded-lg border border-dashed border-border-strong/60 px-2 py-1.5 transition-colors",
-        "group/add focus-within:border-solid focus-within:border-border-strong focus-within:bg-card dark:focus-within:bg-surface-3/40"
-      )}
+      className="group/add mt-1 flex items-center gap-3 border-t border-border/70 px-2.5 pt-1.5 pb-0.5"
     >
       {/* The + turns a quarter while you type. */}
-      <span className="hidden justify-center text-subtle-foreground sm:flex">
-        <Plus className={ADD_PLUS} aria-hidden />
-      </span>
-      <Plus className={cn(ADD_PLUS, "size-4 shrink-0 text-subtle-foreground sm:hidden")} aria-hidden />
-      <span className="flex min-w-0 flex-1 items-center gap-2 sm:col-span-2">
+      <Plus className={cn(ADD_PLUS, "size-4 shrink-0 text-muted-foreground")} aria-hidden />
+      <span className="flex min-w-0 flex-1 items-center gap-2">
         <input
           ref={titleRef}
           id={ADD_TASK_INPUT_ID}
@@ -1091,13 +1150,13 @@ function AddTaskRow({
           onChange={(e) => setTitle(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setTitle("")}
           maxLength={MAX_TRACKER_TITLE_LENGTH}
-          placeholder={first ? "What's the first thing today? e.g. Plan the week 30m" : "Add a task… e.g. Fix auth bug 1h30"}
+          placeholder={first ? "What's the first thing today? Like Plan the week 30m" : "Add a task, like Fix auth bug 1h30"}
           aria-label="New task"
-          className="h-7 min-w-0 flex-1 bg-transparent text-[11.5px] outline-none placeholder:text-subtle-foreground"
+          className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle-foreground dark:placeholder:text-muted-foreground/80"
         />
         <SkillChip value={link} onChange={(l) => setLink(l)} showEmpty title="the new task" />
       </span>
-      <span className="relative flex shrink-0 sm:mr-[5.1rem] sm:justify-self-end">
+      <span className="relative flex shrink-0">
         {/* A short wash each time the title's time is picked up or changes. */}
         <AnimatePresence>
           {fromTitle && (
@@ -1137,7 +1196,7 @@ function AddTaskRow({
         variant="ghost"
         disabled={!title.trim()}
         aria-label="Add task"
-        className="sm:justify-self-end disabled:opacity-0"
+        className="disabled:hidden"
       >
         <CornerDownLeft />
       </Button>
