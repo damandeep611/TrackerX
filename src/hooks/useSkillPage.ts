@@ -20,6 +20,11 @@ import type { NewSkillTask, SkillTagUse, SkillTask, SkillTaskPatch } from "@/typ
  * is an optimistic bump on the task and every widget stays in sync.
  */
 
+/** Saved id -> the temporary id the task was added with. */
+const addedAs = new Map<string, string>();
+/** React key for a task: stays the same when the server's id replaces the temporary one, so the row isn't redrawn. */
+export const taskKey = (id: string) => addedAs.get(id) ?? id;
+
 const isTemp = (id: string) => id.startsWith("temp-");
 
 export function useSkillTasks(skillId: string) {
@@ -141,6 +146,7 @@ export function useAddTask(skillId: string) {
       return { previous, tempId };
     },
     onSuccess: (task, _input, ctx) => {
+      if (ctx) addedAs.set(task.id, ctx.tempId);
       cache.set((tasks) => tasks.map((t) => (t.id === ctx?.tempId ? task : t)));
     },
     onError: (_err, _input, ctx) => cache.restore(ctx?.previous),

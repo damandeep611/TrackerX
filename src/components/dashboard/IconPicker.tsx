@@ -47,7 +47,7 @@ export function IconPicker({
                 "flex size-10 items-center justify-center rounded-lg border bg-surface-2 text-muted-foreground transition-colors outline-none hover:bg-surface-3 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring",
                 selected ? "border-transparent text-foreground ring-2" : "border-border"
               )}
-              style={selected ? ({ "--tw-ring-color": color ?? "var(--brand)" } as React.CSSProperties) : undefined}
+              style={selected ? ({ "--tw-ring-color": color ?? "var(--brand-fill)" } as React.CSSProperties) : undefined}
             >
               <Icon className="size-[18px]" />
             </button>
@@ -98,14 +98,12 @@ export function AppearanceDialog({
   initialIcon,
   initialColor,
   onSave,
-  className,
 }: {
   onOpenChange: (open: boolean) => void;
   title: string;
   initialIcon: ItemIconKey;
   initialColor?: string;
   onSave: (value: { icon: ItemIconKey; color?: string }) => Promise<void>;
-  className?: string;
 }) {
   const [icon, setIcon] = useState<ItemIconKey>(initialIcon);
   const [color, setColor] = useState(initialColor);
@@ -125,7 +123,7 @@ export function AppearanceDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !saving && onOpenChange(o)}>
-      <DialogContent className={className}>
+      <DialogContent>
         <DialogHeader className="flex-row items-center gap-3 text-left">
           <IconBadge icon={icon} color={color} size="lg" />
           <div className="grid gap-1">

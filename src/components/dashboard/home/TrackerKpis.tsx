@@ -2,7 +2,7 @@
 
 import { KpiPanel, KpiTile } from "@/components/ui/kpi-tile";
 import { formatHours } from "@/lib/insights";
-import { dateRange, estimateDrift, shiftDate } from "@/lib/tracker";
+import { dateRange, estimateDrift, formatMaybe, formatShortDate, shiftDate } from "@/lib/tracker";
 import type { TrackerDaySummary } from "@/types/tracker";
 
 /** Days the average, completion and estimate cards look back over. */
@@ -66,6 +66,9 @@ export function TrackerKpis({
         }}
         caption={`vs ${formatHours(prevWeekMinutes)} the week before`}
         bars={week.map((d) => d?.actualMinutes ?? 0)}
+        barLabels={dateRange(7, today).map(
+          (k, i) => `${formatShortDate(k)}: ${formatMaybe(week[i]?.actualMinutes, "0m")}`
+        )}
         color="var(--chart-1)"
       />
       <KpiTile
@@ -85,6 +88,7 @@ export function TrackerKpis({
         }
         caption={`over ${recent.length} planned day${recent.length === 1 ? "" : "s"}`}
         bars={pad7(recent.slice(-7).map((d) => d.actualMinutes))}
+        barLabels={labels7(recent, (d) => formatMaybe(d.actualMinutes, "0m"))}
         color="var(--chart-2)"
       />
       <KpiTile
@@ -103,6 +107,7 @@ export function TrackerKpis({
         }
         caption={`${doneCount} of ${totalCount} in ${KPI_DAYS} days`}
         bars={pad7(recent.slice(-7).map((d) => (d.total ? d.done / d.total : 0)))}
+        barLabels={labels7(recent, (d) => `${d.done} of ${d.total} done`)}
         color="var(--chart-4)"
       />
       <KpiTile
@@ -131,6 +136,11 @@ export function TrackerKpis({
             .slice(-7)
             .map((d) => (d.estimatedWithActual ? d.actualWithEstimate / d.estimatedWithActual : 0))
         )}
+        barLabels={labels7(recent, (d) =>
+          d.estimatedWithActual
+            ? `${formatMaybe(d.actualWithEstimate, "0m")}, est. ${formatMaybe(d.estimatedWithActual)}`
+            : "no estimates"
+        )}
         color="var(--chart-3)"
       />
     </KpiPanel>
@@ -139,5 +149,10 @@ export function TrackerKpis({
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const round1 = (n: number) => Math.round(n * 10) / 10;
+/** "Tue 15 Dec: …" for the same days as the bars; "" for the padding. */
+const labels7 = (days: TrackerDaySummary[], text: (d: TrackerDaySummary) => string) => {
+  const labels = days.slice(-7).map((d) => `${formatShortDate(d.date)}: ${text(d)}`);
+  return Array.from({ length: 7 - labels.length }, () => "").concat(labels);
+};
 const pad7 = (xs: number[]) =>
   xs.length >= 7 ? xs.slice(-7) : Array.from({ length: 7 - xs.length }, () => 0).concat(xs);

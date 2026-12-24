@@ -12,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useDeleteTask, useUpdateTask } from "@/hooks/useSkillPage";
+import { taskKey, useDeleteTask, useUpdateTask } from "@/hooks/useSkillPage";
 import { formatDuration } from "@/lib/duration";
 import type { SkillTask, SkillTaskPatch, TaskStatus } from "@/types/skillDashboardTypes";
 import { TaskRow } from "./TaskRow";
@@ -62,7 +62,7 @@ export function TaskList({ skillId, tasks, status }: { skillId: string; tasks: S
           <AnimatePresence initial={false} mode="popLayout">
             {list.map((task) => (
               <TaskRow
-                key={task.id}
+                key={taskKey(task.id)}
                 task={task}
                 skillId={skillId}
                 onStatus={setStatus}

@@ -1,5 +1,6 @@
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 import { getSettings } from "@/actions/settingsActions";
+import { AppLook } from "@/components/dashboard/AppLook";
 import Sidebar from "@/components/dashboard/sidebar/Sidebar";
 import DashboardProviders from "@/components/dashboard/DashboardProviders";
 import { getQueryClient } from "@/lib/query-client";
@@ -16,6 +17,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <HydrationBoundary state={dehydrate(queryClient)}>
       <DashboardProviders>
+        <AppLook />
         <div className="flex h-dvh bg-background text-foreground">
           <Sidebar />
           <main className="min-w-0 flex-1 overflow-y-auto max-md:mt-14">{children}</main>

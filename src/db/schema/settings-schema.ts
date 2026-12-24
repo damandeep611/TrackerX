@@ -14,5 +14,8 @@ export const userSettings = pgTable("user_settings", {
   showSandboxes: boolean("show_sandboxes").default(true).notNull(),
   showNote: boolean("show_note").default(true).notNull(),
   showStartTimes: boolean("show_start_times").default(true).notNull(),
+  /** Keys from lib/appearance.ts. */
+  accent: text("accent").default("green").notNull(),
+  fillStyle: text("fill_style").default("light").notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

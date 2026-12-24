@@ -128,7 +128,7 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
 
   return (
     <TooltipProvider>
-      <PageShell className="tone-green lg:py-6">
+      <PageShell className="lg:py-6">
         <Tabs value={tab} onValueChange={(v) => setTab(v as SandboxTab)} className="gap-4">
           <header className="flex items-center gap-2 sm:gap-3">
             <Button variant="ghost" size="icon-sm" className="-ml-1.5 shrink-0" asChild>
@@ -136,7 +136,7 @@ function Loaded({ overview }: { overview: SandboxOverview }) {
                 <ChevronLeft />
               </Link>
             </Button>
-            <IconBadge icon={sandbox.icon} hints={[sandbox.name]} className="shadow-none max-sm:hidden" />
+            <IconBadge icon={sandbox.icon} hints={[sandbox.name]} className="max-sm:hidden" />
             <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-[22px]" title={sandbox.name}>
               {sandbox.name}
             </h1>
@@ -224,7 +224,6 @@ function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string; icon: s
       </DropdownMenu>
       {editing && (
         <AppearanceDialog
-          className="tone-green"
           onOpenChange={setEditing}
           title={`${sandbox.name}: icon`}
           initialIcon={isItemIconKey(sandbox.icon) ? sandbox.icon : "terminal"}

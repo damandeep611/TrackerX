@@ -4,6 +4,7 @@ import { useState, type KeyboardEvent } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
+import { FloatUp } from "@/components/ui/metric";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { undoToast } from "@/components/ui/undo-toast";
 import { useLogTime } from "@/hooks/useSkillPage";
@@ -33,6 +34,8 @@ export function LogTimeControl({
 }) {
   const { log, undo } = useLogTime(skillId);
   const [custom, setCustom] = useState<string | null>(null);
+  /** "+15m" rising from the button pressed; `from` is its amount, or "custom". */
+  const [float, setFloat] = useState<{ id: number; from: number | "custom"; text: string } | null>(null);
 
   const parsed = custom === null ? null : parseDuration(custom);
   const tooLong = parsed !== null && parsed > MAX_ENTRY_MINUTES;
@@ -53,8 +56,20 @@ export function LogTimeControl({
         onError: (e) => toast.error(e.message || "Couldn't log time"),
       }
     );
+    setFloat((f) => ({
+      id: (f?.id ?? 0) + 1,
+      from: custom === null ? minutes : "custom",
+      text: `+${formatDuration(minutes)}`,
+    }));
     setCustom(null);
   };
+  const floatFrom = (from: number | "custom") => (
+    <FloatUp
+      id={float?.from === from ? float.id : null}
+      text={float?.text ?? ""}
+      onDone={() => setFloat((f) => (f?.id === float?.id ? null : f))}
+    />
+  );
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     e.stopPropagation(); // don't trigger row shortcuts
@@ -103,32 +118,37 @@ export function LogTimeControl({
   return (
     <div className={cn("flex items-center gap-1", className)}>
       {QUICK.map((m) => (
-        <Button
-          key={m}
-          size="xs"
-          variant="secondary"
-          disabled={disabled}
-          onClick={() => submit(m)}
-          className="tabular px-2"
-          aria-label={`Log ${formatDuration(m)} on ${taskTitle}`}
-        >
-          +{formatDuration(m)}
-        </Button>
-      ))}
-      <Tooltip>
-        <TooltipTrigger asChild>
+        <span key={m} className="relative">
           <Button
-            size="icon-xs"
-            variant="ghost"
+            size="xs"
+            variant="secondary"
             disabled={disabled}
-            onClick={() => setCustom("")}
-            aria-label={`Log a custom amount on ${taskTitle}`}
+            onClick={() => submit(m)}
+            className="tabular px-2 enabled:active:scale-95"
+            aria-label={`Log ${formatDuration(m)} on ${taskTitle}`}
           >
-            <Clock />
+            +{formatDuration(m)}
           </Button>
-        </TooltipTrigger>
-        <TooltipContent>Custom amount (max 3h)</TooltipContent>
-      </Tooltip>
+          {floatFrom(m)}
+        </span>
+      ))}
+      <span className="relative">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => setCustom("")}
+              aria-label={`Log a custom amount on ${taskTitle}`}
+            >
+              <Clock />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Custom amount (max 3h)</TooltipContent>
+        </Tooltip>
+        {floatFrom("custom")}
+      </span>
     </div>
   );
 }

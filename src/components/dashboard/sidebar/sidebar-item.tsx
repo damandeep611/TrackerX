@@ -77,9 +77,9 @@ export default function SidebarItem({
       {!!count && (
         <span
           className={cn(
-            "tabular grid place-items-center overflow-hidden bg-brand/15 font-medium text-brand",
+            "tabular grid place-items-center tone-fill overflow-hidden font-medium",
             isCollapsed
-              ? "absolute top-0 right-0 bg-[color-mix(in_oklab,var(--brand)_22%,var(--sidebar))] h-4 min-w-4 rounded-full px-1 text-[11px] leading-none"
+              ? "absolute top-0 right-0 [--tone-under:var(--sidebar)] h-4 min-w-4 rounded-full px-1 text-[11px] leading-none"
               : "relative h-5 min-w-5 rounded-md px-1.5 text-[11px]"
           )}
         >

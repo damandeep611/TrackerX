@@ -173,7 +173,7 @@ export function HistoryStrip({
                 {usual.bins.map((v, i) => (
                   <div
                     key={i}
-                    className="min-h-px flex-1 rounded-t-[2px] bg-brand"
+                    className="tone-bar min-h-px flex-1 rounded-t-[2px]"
                     style={{ height: `${Math.max(v * 100, 4)}%`, opacity: 0.3 + v * 0.7 }}
                   />
                 ))}

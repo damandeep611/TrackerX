@@ -21,8 +21,7 @@ export function useQuickLog(sandboxId: string, sandboxName: string) {
       log.mutate(sessionNow(minutes, title), {
         onSuccess: (entry) =>
           undoToast(`Logged ${formatDuration(minutes)} on “${truncate(sandboxName)}”`, () =>
-            remove.mutate(entry, { onError: () => toast.error("Couldn't undo that session") }),
-            { className: "tone-green" }
+            remove.mutate(entry, { onError: () => toast.error("Couldn't undo that session") })
           ),
         onError: (e) => toast.error(e.message || "Couldn't log the session"),
       });

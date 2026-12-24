@@ -148,11 +148,11 @@ const FACE: Record<DialMode, { angle: number; text: string }[]> = {
   "24h": Array.from({ length: 12 }, (_, i) => ({ angle: i * 30, text: String(i * 2).padStart(2, "0") })),
 };
 
-/** Colour by state: green done, blue in progress, grey planned, amber past the window. */
+/** Colour by state: `success` done, the app color in progress, grey planned, amber past the window. */
 function segmentStyle(seg: ClockSegment, isPast: boolean): { stroke: string; opacity: number } {
   if (seg.over) return { stroke: "var(--warning)", opacity: seg.kind === "logged" ? 1 : 0.45 };
   if (seg.kind === "planned") return { stroke: "var(--muted-foreground)", opacity: isPast ? 0.3 : 0.45 };
-  return { stroke: seg.done ? "var(--success)" : "var(--brand)", opacity: 1 };
+  return { stroke: seg.done ? "var(--success)" : "var(--brand-fill)", opacity: 1 };
 }
 
 export function DayClock({
@@ -272,7 +272,7 @@ export function DialLegend({ hasOver }: { hasOver: boolean }) {
   return (
     <ul className="flex flex-wrap justify-center gap-x-3.5 gap-y-1" aria-label="Legend">
       <LegendItem color="var(--success)" label="Done" />
-      <LegendItem color="var(--brand)" label="In progress" />
+      <LegendItem color="var(--brand-fill)" label="In progress" />
       <LegendItem color="color-mix(in oklch, var(--muted-foreground) 45%, transparent)" label="Planned" />
       {hasOver && <LegendItem color="var(--warning)" label="Past your window" />}
     </ul>

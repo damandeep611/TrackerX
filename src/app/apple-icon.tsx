@@ -25,7 +25,7 @@ export default function AppleIcon() {
               cy="32"
               r="19"
               strokeWidth="6"
-              stroke="#3B82F6"
+              stroke="#41BB7F"
               strokeDasharray="83.6 119.4"
               transform="rotate(-90 32 32)"
             />

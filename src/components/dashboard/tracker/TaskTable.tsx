@@ -22,6 +22,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FloatUp } from "@/components/ui/metric";
 import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -867,21 +868,11 @@ function NowStrip({
                   >
                     {item.label}
                   </Button>
-                  <AnimatePresence>
-                    {float?.index === index && (
-                      <motion.span
-                        key={float.key}
-                        aria-hidden
-                        className="tabular pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 text-[11px] font-semibold text-brand"
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: [0, 1, 0], y: -16 }}
-                        transition={{ duration: 0.75, ease: "easeOut" }}
-                        onAnimationComplete={() => setFloat((f) => (f?.key === float.key ? null : f))}
-                      >
-                        {item.label}
-                      </motion.span>
-                    )}
-                  </AnimatePresence>
+                  <FloatUp
+                    id={float?.index === index ? float.key : null}
+                    text={item.label}
+                    onDone={() => setFloat((f) => (f?.key === float?.key ? null : f))}
+                  />
                 </span>
               );
             })}

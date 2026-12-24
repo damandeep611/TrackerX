@@ -3,6 +3,7 @@ import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { userSettings } from "@/db/schema/schema";
+import { toAccent, toFill } from "@/lib/appearance";
 import { DEFAULT_SETTINGS, type UserSettings } from "@/types/settings";
 
 const cols = {
@@ -12,11 +13,13 @@ const cols = {
   showSandboxes: userSettings.showSandboxes,
   showNote: userSettings.showNote,
   showStartTimes: userSettings.showStartTimes,
+  accent: userSettings.accent,
+  fillStyle: userSettings.fillStyle,
 };
 
 export async function readSettings(userId: string): Promise<UserSettings> {
   const [row] = await db.select(cols).from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
-  return row ?? DEFAULT_SETTINGS;
+  return row ? { ...row, accent: toAccent(row.accent), fillStyle: toFill(row.fillStyle) } : DEFAULT_SETTINGS;
 }
 
 type DayWindow = { availableFrom: number | null; availableMinutes: number | null };

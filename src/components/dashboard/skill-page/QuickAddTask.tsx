@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, CornerDownLeft, Plus } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAddTask } from "@/hooks/useSkillPage";
+import { ease } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import type { TaskStatus } from "@/types/skillDashboardTypes";
 import { TagPicker } from "./TagPicker";
@@ -59,8 +61,11 @@ export function QuickAddTask({ skillId, className }: { skillId: string; classNam
         className
       )}
     >
-      <div className="flex items-center gap-2 px-3">
-        <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="group/add flex items-center gap-2 px-3">
+        <Plus
+          className="size-4 shrink-0 text-muted-foreground transition-[rotate,color] duration-300 ease-out group-has-[input:focus]/add:rotate-90 group-has-[input:focus]/add:text-brand"
+          aria-hidden
+        />
         <input
           ref={inputRef}
           value={title}
@@ -92,30 +97,40 @@ export function QuickAddTask({ skillId, className }: { skillId: string; classNam
         </Button>
       </div>
 
-      {open && (
-        <div id="quick-add-details" className="grid gap-3 border-t border-border px-3 py-3">
-          <Textarea
-            rows={2}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Notes (optional)"
-            maxLength={700}
-            aria-label="Task notes"
-          />
-          <TagPicker skillId={skillId} value={tags} onChange={setTags} />
-          <div className="flex items-center justify-between gap-2">
-            <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
-              <TabsList className="h-8">
-                <TabsTrigger value="todo" className="text-xs">To do</TabsTrigger>
-                <TabsTrigger value="in_progress" className="text-xs">Start now</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <Button type="submit" size="sm" variant="brand" disabled={!title.trim()}>
-              Add task
-            </Button>
-          </div>
-        </div>
-      )}
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            className="overflow-hidden"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: ease.out }}
+          >
+            <div id="quick-add-details" className="grid gap-3 border-t border-border px-3 py-3">
+              <Textarea
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Notes (optional)"
+                maxLength={700}
+                aria-label="Task notes"
+              />
+              <TagPicker skillId={skillId} value={tags} onChange={setTags} />
+              <div className="flex items-center justify-between gap-2">
+                <Tabs value={status} onValueChange={(v) => setStatus(v as typeof status)}>
+                  <TabsList className="h-8">
+                    <TabsTrigger value="todo" className="text-xs">To do</TabsTrigger>
+                    <TabsTrigger value="in_progress" className="text-xs">Start now</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+                <Button type="submit" size="sm" variant="brand" disabled={!title.trim()}>
+                  Add task
+                </Button>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </form>
   );
 }

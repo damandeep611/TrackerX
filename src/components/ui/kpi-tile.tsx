@@ -1,8 +1,11 @@
+"use client";
+
 import * as React from "react";
 import Link from "next/link";
 import { ArrowUpRight, Triangle } from "lucide-react";
 
 import { MetricValue } from "@/components/ui/metric";
+import { useDrawIn } from "@/hooks/useDrawIn";
 import { cn } from "@/lib/utils";
 
 export type KpiDelta = {
@@ -21,6 +24,8 @@ export type KpiTileProps = {
   caption?: React.ReactNode;
   /** 7 values, oldest -> newest. */
   bars: number[];
+  /** One per bar, shown in place of the caption while it's pointed at ("" = nothing to say). */
+  barLabels?: string[];
   /** CSS color token, e.g. "var(--chart-2)". */
   color: string;
 };
@@ -41,12 +46,16 @@ export function KpiTile({
   delta,
   caption,
   bars,
+  barLabels,
   color,
 }: KpiTileProps) {
   const max = Math.max(...bars, 1);
+  const [drawRef, play, delay] = useDrawIn<HTMLDivElement>();
+  const [pointed, setPointed] = React.useState<number | null>(null);
+  const pointedLabel = pointed === null ? "" : (barLabels?.[pointed] ?? "");
 
   return (
-    <article className="flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-4 shadow-panel">
+    <article className="group/kpi flex min-w-0 flex-col gap-2 rounded-2xl border border-border bg-card p-4 shadow-panel">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-medium text-foreground">{title}</h3>
         <Link
@@ -54,7 +63,10 @@ export function KpiTile({
           aria-label={`Open ${title} in History`}
           className="grid size-7 shrink-0 place-items-center rounded-full border border-border bg-surface-2 text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
         >
-          <ArrowUpRight className="size-3.5" aria-hidden />
+          <ArrowUpRight
+            className="size-3.5 transition-transform duration-200 group-hover/kpi:translate-x-px group-hover/kpi:-translate-y-px"
+            aria-hidden
+          />
         </Link>
       </div>
 
@@ -82,29 +94,46 @@ export function KpiTile({
         </div>
 
         <div
+          ref={drawRef}
           role="img"
           aria-label={`${title}, last 7 days`}
-          className="flex h-12 shrink-0 items-end gap-1"
+          className="-mr-0.5 flex h-12 shrink-0 items-end"
+          style={play}
+          onPointerLeave={() => setPointed(null)}
         >
           {bars.map((v, i) => {
             const isLast = i === bars.length - 1;
             const heightPct = Math.round(20 + (Math.max(0, v) / max) * 80);
             return (
+              // The column is the target, so there are no gaps between thin bars.
               <span
                 key={i}
-                className={cn("w-1.5 rounded-full", !isLast && "bg-surface-3")}
-                style={{
-                  height: `${heightPct}%`,
-                  background: isLast ? color : undefined,
-                }}
-              />
+                className="flex h-full items-end px-0.5"
+                onPointerEnter={(e) => e.pointerType !== "touch" && setPointed(i)}
+              >
+                <span
+                  className={cn(
+                    "bar-in w-1.5 rounded-full transition-colors duration-150",
+                    pointed === i && pointedLabel ? "bg-foreground" : isLast ? "tone-bar" : "bg-surface-3"
+                  )}
+                  style={{ height: `${heightPct}%`, "--tone": color, ...delay(0.1 + i * 0.045) } as React.CSSProperties}
+                />
+              </span>
             );
           })}
         </div>
       </div>
 
       {caption && (
-        <p className="text-xs leading-snug text-subtle-foreground">{caption}</p>
+        // Both share one cell, so the tile keeps its height.
+        <div className="grid text-xs leading-snug *:[grid-area:1/1]">
+          <p className={cn("text-subtle-foreground", pointedLabel && "invisible")}>{caption}</p>
+          {pointedLabel && (
+            <p aria-hidden className="tabular truncate text-foreground">
+              {pointedLabel}
+            </p>
+          )}
+        </div>
       )}
     </article>
   );

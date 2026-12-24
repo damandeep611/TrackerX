@@ -21,7 +21,8 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [x] **Settings** **[migration]** (2026-12-24, `user_settings`): usual hours, switches for start times, note to self and sandboxes, theme, clock. Owner runs generate + migrate.
 - [x] **Sandbox list** (2026-12-24, mockup A): rows with the session ruler and 14 days, quiet and finished ones folded, entrance animation.
 - [x] **Sandbox detail page** (2026-12-24, mockup B): no stat tiles, log line under the ruler, green sidebar + sandbox pages.
-- [ ] **Micro-interactions on the other pages** (Overview, Skill, Sandbox detail).
+- [x] **App color + fill style in Settings** **[migration]** (2026-12-24): Green, Blue, Indigo, Rose, Orange; Light or Solid. Owner runs generate + migrate.
+- [x] **Micro-interactions on the other pages** (2026-12-24, Overview, Skill).
 
 ## 1. Tracker
 - [x] ★ **Link a tracker task to a skill** **[migration]** (2026-12-24; skills only, sandboxes are out by choice): its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.

@@ -4,6 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { trackerDays, userSettings } from "@/db/schema/schema";
+import { ACCENT_KEYS, FILL_KEYS } from "@/lib/appearance";
 import { requireUser } from "@/lib/require-user";
 import { readSettings } from "@/lib/user-settings";
 import { getUserToday } from "@/lib/user-today";
@@ -23,6 +24,8 @@ const patchInput = z
     showSandboxes: z.boolean(),
     showNote: z.boolean(),
     showStartTimes: z.boolean(),
+    accent: z.enum(ACCENT_KEYS),
+    fillStyle: z.enum(FILL_KEYS),
   })
   .partial()
   .strict();

@@ -3,14 +3,14 @@
     .tile { fill: #111114; }
     .edge { stroke: #FFFFFF; stroke-opacity: 0.1; }
     .track { stroke: #FFFFFF; stroke-opacity: 0.14; }
-    .arc { stroke: #3B82F6; }
+    .arc { stroke: #41BB7F; }
     .hand { stroke: #FAFAFA; }
     .pin { fill: #FAFAFA; }
     @media (prefers-color-scheme: dark) {
       .tile { fill: #F4F4F5; }
       .edge { stroke: #000000; stroke-opacity: 0.06; }
       .track { stroke: #000000; stroke-opacity: 0.12; }
-      .arc { stroke: #2563EB; }
+      .arc { stroke: #007D49; }
       .hand { stroke: #111114; }
       .pin { fill: #111114; }
     }

@@ -4,6 +4,7 @@ import * as React from "react"
 import { AnimatePresence, animate, motion, useInView, useReducedMotion } from "motion/react"
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react"
 
+import { useDrawIn } from "@/hooks/useDrawIn"
 import { cn } from "@/lib/utils"
 
 /* -------------------------------------------------------------------------- */
@@ -154,7 +155,7 @@ function DeltaChip({
 
 function BarSparkline({
   data,
-  color = "var(--brand)",
+  color = "var(--brand-fill)",
   highlightLast = true,
   height = 36,
   className,
@@ -170,12 +171,14 @@ function BarSparkline({
   label?: string
 }) {
   const max = Math.max(...data, 0)
+  const [ref, play, delay] = useDrawIn<HTMLDivElement>()
   return (
     <div
+      ref={ref}
       role="img"
       aria-label={label}
       className={cn("flex items-end gap-[3px]", className)}
-      style={{ height }}
+      style={{ height, ...play }}
     >
       {data.map((v, i) => {
         const pct = max > 0 ? Math.max((v / max) * 100, 6) : 6
@@ -183,11 +186,12 @@ function BarSparkline({
         return (
           <span
             key={i}
-            className="w-[5px] origin-bottom rounded-[2px] transition-[height] duration-500 ease-out"
+            className="bar-in w-[5px] rounded-[2px] transition-[height] duration-500 ease-out"
             style={{
               height: `${pct}%`,
               background: color,
               opacity: v === 0 ? 0.18 : highlightLast && !isLast ? 0.55 : 1,
+              ...delay(0.15 + i * 0.025),
             }}
           />
         )
@@ -197,14 +201,15 @@ function BarSparkline({
 }
 
 /* -------------------------------------------------------------------------- */
-/* SegmentedProgress: row of ticks, filled up to `value / max`.               */
+/* SegmentedProgress: row of ticks, filled up to `value / max`. The filled    */
+/* ones rise one after another; a tick gained later rises on its own.         */
 /* -------------------------------------------------------------------------- */
 
 function SegmentedProgress({
   value,
   max = 100,
   segments = 40,
-  color = "var(--brand)",
+  color = "var(--brand-fill)",
   height = 28,
   markers,
   className,
@@ -223,29 +228,31 @@ function SegmentedProgress({
   const ratio = max > 0 ? Math.min(Math.max(value / max, 0), 1) : 0
   const filled = Math.round(ratio * segments)
   const markerIdx = new Set((markers ?? []).map((m) => Math.round((m / max) * segments) - 1))
+  const [ref, play, delay] = useDrawIn<HTMLDivElement>()
   return (
     <div
+      ref={ref}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={max}
       aria-valuenow={Math.min(value, max)}
       className={cn("flex items-end gap-[3px]", className)}
-      style={{ height }}
+      style={{ height, ...play }}
     >
       {Array.from({ length: segments }).map((_, i) => (
         <span
           key={i}
-          className={cn(
-            "flex-1 rounded-[2px] transition-colors duration-300",
-            i >= filled && "bg-border-strong/70"
+          className="relative flex-1 rounded-[2px] bg-border-strong/70"
+          style={{ height: markerIdx.has(i) ? "100%" : "78%" }}
+        >
+          {i < filled && (
+            <span
+              className="bar-in absolute inset-0 rounded-[2px]"
+              style={{ background: color, ...delay((i / segments) * 0.7) }}
+            />
           )}
-          style={{
-            height: markerIdx.has(i) ? "100%" : "78%",
-            background: i < filled ? color : undefined,
-            transitionDelay: `${i * 8}ms`,
-          }}
-        />
+        </span>
       ))}
     </div>
   )
@@ -258,8 +265,9 @@ function SegmentedProgress({
 function ProgressBar({
   value,
   max = 100,
-  color = "var(--brand)",
+  color = "var(--brand-fill)",
   glowOnChange = false,
+  drawIn = false,
   className,
   label,
 }: {
@@ -268,6 +276,8 @@ function ProgressBar({
   color?: string
   /** Brighten the fill for a moment each time `value` changes (not on first render). */
   glowOnChange?: boolean
+  /** Grow from the left on first render; time it with `useDrawIn` on a parent. */
+  drawIn?: boolean
   className?: string
   label?: string
 }) {
@@ -282,7 +292,7 @@ function ProgressBar({
       className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)}
     >
       <div
-        className="relative h-full rounded-full transition-[width] duration-700 ease-out"
+        className={cn("relative h-full rounded-full transition-[width] duration-700 ease-out", drawIn && "sweep-in")}
         style={{ width: `${pct}%`, background: color }}
       >
         {glowOnChange && (
@@ -325,4 +335,28 @@ function RollingText({ value, className }: { value: string; className?: string }
   )
 }
 
-export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, SegmentedProgress, ProgressBar, RollingText }
+/* -------------------------------------------------------------------------- */
+/* FloatUp: "+15m" rising from the button just pressed. A new `id` restarts it. */
+/* -------------------------------------------------------------------------- */
+
+function FloatUp({ id, text, onDone }: { id: number | null; text: string; onDone: () => void }) {
+  return (
+    <AnimatePresence>
+      {id !== null && (
+        <motion.span
+          key={id}
+          aria-hidden
+          className="tabular pointer-events-none absolute -top-1 left-1/2 -translate-x-1/2 text-[11px] font-semibold whitespace-nowrap text-brand"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: [0, 1, 0], y: -16 }}
+          transition={{ duration: 0.75, ease: "easeOut" }}
+          onAnimationComplete={onDone}
+        >
+          {text}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  )
+}
+
+export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, SegmentedProgress, ProgressBar, RollingText, FloatUp }

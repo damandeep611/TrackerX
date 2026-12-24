@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useReducedMotion } from "motion/react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, XAxis, YAxis } from "recharts";
 import { BarChart3 } from "lucide-react";
@@ -13,7 +14,7 @@ import type { TrackerDaySummary } from "@/types/tracker";
 const DAYS = 14;
 
 const chartConfig = {
-  actual: { label: "Logged", color: "var(--brand)" },
+  actual: { label: "Logged", color: "var(--brand-fill)" },
   available: { label: "Available", color: "var(--surface-3)" },
 } satisfies ChartConfig;
 
@@ -21,22 +22,33 @@ const chartConfig = {
 export function HoursPerDayCard({
   byDate,
   today,
+  pointed,
+  onPoint,
   className,
 }: {
   byDate: Map<string, TrackerDaySummary>;
   today: string;
+  /** The day pointed at here or in the heatmap; its bar stays, the others dim. */
+  pointed: string | null;
+  onPoint: (date: string | null) => void;
   className?: string;
 }) {
   const reduceMotion = useReducedMotion();
-  const data = dateRange(DAYS, today).map((date) => {
-    const day = byDate.get(date);
-    return {
-      date,
-      actual: round1((day?.actualMinutes ?? 0) / 60),
-      available: round1((day?.availableMinutes ?? 0) / 60),
-      day,
-    };
-  });
+  // Memoized: a new array would replay the bars' entrance on every pointer move.
+  const data = useMemo(
+    () =>
+      dateRange(DAYS, today).map((date) => {
+        const day = byDate.get(date);
+        return {
+          date,
+          actual: round1((day?.actualMinutes ?? 0) / 60),
+          available: round1((day?.availableMinutes ?? 0) / 60),
+          day,
+        };
+      }),
+    [byDate, today]
+  );
+  const dim = data.some((r) => r.date === pointed && r.day);
   // Same average as the Daily average tile: days you planned anything.
   const planned = data.filter((r) => r.day && r.day.total > 0);
   const avg = planned.length
@@ -73,7 +85,13 @@ export function HoursPerDayCard({
       </CardHeader>
       <Well className="flex flex-1 flex-col px-2 pt-4 pb-1">
         <ChartContainer config={chartConfig} className="aspect-auto min-h-60 w-full flex-1">
-          <BarChart data={data} margin={{ top: 4, right: 8, left: -12, bottom: 0 }} barGap={0}>
+          <BarChart
+            data={data}
+            margin={{ top: 4, right: 8, left: -12, bottom: 0 }}
+            barGap={0}
+            onMouseMove={(s) => onPoint(s?.activeLabel ?? null)}
+            onMouseLeave={() => onPoint(null)}
+          >
             <CartesianGrid vertical={false} strokeDasharray="3 3" />
             <XAxis
               xAxisId="bg"
@@ -137,7 +155,7 @@ export function HoursPerDayCard({
             <Bar
               xAxisId="fg"
               dataKey="actual"
-              fill="var(--brand)"
+              fill="color-mix(in oklab, var(--brand-fill) var(--bar-mix), transparent)"
               radius={[4, 4, 1, 1]}
               maxBarSize={30}
               isAnimationActive={!reduceMotion}
@@ -145,6 +163,8 @@ export function HoursPerDayCard({
               {data.map((r) => (
                 <Cell
                   key={r.date}
+                  fillOpacity={dim && r.date !== pointed ? 0.35 : 1}
+                  className="transition-[fill-opacity] duration-150"
                   stroke={r.date === today ? "var(--foreground)" : undefined}
                   strokeOpacity={0.75}
                   strokeWidth={1.5}

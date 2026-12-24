@@ -76,7 +76,7 @@ export function SkillsSection({
         actions={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)}>
-              <TabsList className="h-8">
+              <TabsList glide className="h-8">
                 {FILTERS.map((f) => (
                   <TabsTrigger key={f.value} value={f.value} className="gap-1 px-2.5 text-xs">
                     {f.label}

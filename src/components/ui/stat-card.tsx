@@ -19,7 +19,7 @@ function StatCard({
   prefix,
   decimals,
   sparkline,
-  color = "var(--brand)",
+  color = "var(--brand-fill)",
   delta,
   deltaLabel = "vs last week",
   deltaSuffix,

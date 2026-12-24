@@ -57,7 +57,7 @@ export function DayTimeline() {
         title="Big work, in blocks."
         body={
           <>
-            Break a long task into 50-minute blocks. Each block you finish turns green, and the dial shows the day
+            Break a long task into 50-minute blocks. Each block you finish gets a check, and the dial shows the day
         filling in. Log the last one.
           </>
         }

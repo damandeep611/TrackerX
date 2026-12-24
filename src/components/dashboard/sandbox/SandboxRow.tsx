@@ -51,7 +51,7 @@ export function SandboxRow({ sandbox, ruler, today, delay, logging, onLogging }:
         <IconBadge
           icon={sandbox.icon}
           hints={[sandbox.name]}
-          className="size-8 shadow-none transition-transform duration-200 ease-out group-hover:scale-105 [&_svg]:size-4"
+          className="size-8 transition-transform duration-200 ease-out group-hover:scale-105 [&_svg]:size-4"
         />
         <div className="min-w-0">
           <NameLink sandbox={sandbox} className="font-semibold" />
@@ -89,7 +89,8 @@ export function SandboxLine({ sandbox, today, delay, logging, onLogging, finishe
       <IconBadge
         icon={sandbox.icon}
         hints={[sandbox.name]}
-        className="size-5 bg-surface-3 text-muted-foreground shadow-none [&_svg]:size-[11px]"
+        muted
+        className="size-5 [&_svg]:size-[11px]"
       />
       <NameLink sandbox={sandbox} className="text-[13px] font-medium" />
       {finished ? (
@@ -199,7 +200,7 @@ function Ruler({ sandbox, ruler, delay }: { sandbox: SandboxSummary; ruler?: San
               className={cn(
                 "mark-in w-full rounded-[2px] transition-[height,background-color] duration-150 group-hover/mark:h-5 group-hover/mark:bg-foreground",
                 i % 2 ? "h-2.5" : "h-3.5",
-                !current || m.from >= current.from ? "bg-brand" : "bg-brand/50"
+                !current || m.from >= current.from ? "tone-bar" : "tone-bar [--tone:color-mix(in_oklab,var(--brand-fill)_55%,transparent)]"
               )}
               style={drawnAt(m.from)}
             />

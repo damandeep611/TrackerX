@@ -75,8 +75,7 @@ function useDeleteSession(sandboxId: string) {
       onSuccess: () =>
         undoToast(
           `Deleted ${formatDuration(log.minutes)}${log.title ? ` of “${log.title.length > 32 ? `${log.title.slice(0, 31)}…` : log.title}”` : ""}`,
-          () => restoreLog.mutate(log, { onError: () => toast.error("Couldn't bring that session back") }),
-          { className: "tone-green" }
+          () => restoreLog.mutate(log, { onError: () => toast.error("Couldn't bring that session back") })
         ),
       onError: (e) => toast.error(e.message || "Couldn't delete the session"),
     });
@@ -328,7 +327,7 @@ export function SessionHistory({
                   <span className="truncate">{monthName(m.month)}</span>
                   <span className="h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden>
                     <span
-                      className="block h-full rounded-full bg-brand"
+                      className="tone-bar block h-full rounded-full"
                       style={{ width: `${Math.max(4, (m.minutes / maxMonth) * 100)}%` }}
                     />
                   </span>

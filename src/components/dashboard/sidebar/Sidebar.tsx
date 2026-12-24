@@ -63,7 +63,7 @@ function Kbd({ children }: { children: React.ReactNode }) {
 const SKILLS_SHOWN = 6;
 const SANDBOXES_SHOWN = 3;
 
-const BADGE = "size-5 shadow-none transition-transform duration-200 ease-out group-hover:scale-110 [&_svg]:size-[11px]";
+const BADGE = "size-5 transition-transform duration-200 ease-out group-hover:scale-110 [&_svg]:size-[11px]";
 
 type NavProps = { isCollapsed: boolean; layoutGroup: string; onNavigate?: () => void };
 
@@ -78,8 +78,6 @@ function NavContent({
 
   return (
     <LayoutGroup id={layoutGroup}>
-      {/* No box of its own; the tone reaches the rows here and in the phone drawer. */}
-      <div className="tone-green contents">
       <div className="flex-1 overflow-x-hidden overflow-y-auto scrollbar-hide px-2.5 pb-3">
         <HoverPill>
           <SearchButton isCollapsed={isCollapsed} onClick={onSearch} />
@@ -94,7 +92,6 @@ function NavContent({
       <HoverPill className="mx-2.5 mt-2 mb-1">
         <NavLink item={settingsNav} {...navProps} />
       </HoverPill>
-      </div>
     </LayoutGroup>
   );
 }
@@ -153,7 +150,7 @@ function SkillsNav(props: NavProps) {
             <SidebarItem
               href={hrefOf(s.slug)}
               title={s.skillName}
-              leading={<IconBadge icon={s.icon} hints={[s.skillName, s.category]} color={s.skillColor} size="sm" soft className={BADGE} />}
+              leading={<IconBadge icon={s.icon} hints={[s.skillName, s.category]} color={s.skillColor} size="sm" className={BADGE} />}
               trailing={formatHours(s.currentHours * 60)}
               isActive={pathname === hrefOf(s.slug)}
               {...props}
@@ -191,7 +188,7 @@ function SandboxesNav(props: NavProps) {
           key={s.id}
           href={hrefOf(s.id)}
           title={s.name}
-          leading={<IconBadge icon={s.icon} hints={[s.name]} size="sm" soft className={BADGE} />}
+          leading={<IconBadge icon={s.icon} hints={[s.name]} size="sm" className={BADGE} />}
           trailing={formatHours(s.totalMinutes)}
           isActive={pathname === hrefOf(s.id)}
           {...props}

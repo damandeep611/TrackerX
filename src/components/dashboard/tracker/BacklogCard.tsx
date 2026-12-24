@@ -88,11 +88,12 @@ export function BacklogPanel({
                       )}
                     >
                       <Checkbox
+                        tone="brand"
                         checked={on}
                         disabled={readOnly}
                         onCheckedChange={() => toggle(item.id)}
                         aria-label={`Select ${item.title}`}
-                        className="mt-[7px] data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-brand-foreground dark:data-[state=checked]:bg-brand"
+                        className="mt-[7px]"
                       />
                       <div className="flex min-w-0 flex-1 items-start gap-2 py-[3px] max-sm:flex-wrap max-sm:gap-y-1">
                         <span className="min-w-0 flex-1 max-sm:basis-full">

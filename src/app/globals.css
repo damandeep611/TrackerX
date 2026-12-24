@@ -52,6 +52,9 @@
 
   /* Brand accent (progress, focus, active nav) */
   --color-brand: var(--brand);
+  --color-brand-fill: var(--brand-fill);
+  /* `bg-brand` is the strong shade, `text-brand` / `border-brand` the one that reads as text. */
+  --background-color-brand: var(--brand-fill);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-soft: var(--brand-soft);
 
@@ -117,7 +120,6 @@
   --border: oklch(0.92 0.003 286);
   --border-strong: oklch(0.87 0.005 286);
   --input: var(--border);
-  --ring: oklch(0.62 0.17 255 / 0.5);
 
   --primary: oklch(0.21 0.006 286);
   --primary-foreground: oklch(0.985 0 0);
@@ -126,21 +128,8 @@
   --accent: var(--surface-3);
   --accent-foreground: var(--foreground);
 
-  --brand: oklch(0.58 0.19 256);          /* blue-600 */
-  --brand-foreground: oklch(0.985 0 0);
-  --brand-soft: oklch(0.58 0.19 256 / 0.1);
 
-  --success: oklch(0.6 0.15 155);
-  --success-soft: oklch(0.6 0.15 155 / 0.12);
-  --warning: oklch(0.7 0.16 70);
-  --warning-soft: oklch(0.7 0.16 70 / 0.14);
-  --danger: oklch(0.6 0.21 25);
-  --danger-soft: oklch(0.6 0.21 25 / 0.1);
 
-  --chart-1: oklch(0.6 0.19 256);  /* blue */
-  --chart-2: oklch(0.58 0.2 293);  /* violet */
-  --chart-3: oklch(0.68 0.18 50);  /* orange */
-  --chart-4: oklch(0.62 0.15 165); /* emerald */
   --chart-5: oklch(0.63 0.2 15);   /* rose */
 
   --sidebar: var(--card);
@@ -170,7 +159,6 @@
   --border: oklch(0.26 0.004 286);
   --border-strong: oklch(0.32 0.005 286);
   --input: var(--border);
-  --ring: oklch(0.68 0.16 256 / 0.55);
 
   --primary: oklch(0.95 0.002 286);
   --primary-foreground: oklch(0.17 0.002 286);
@@ -179,21 +167,8 @@
   --accent: var(--surface-3);
   --accent-foreground: var(--foreground);
 
-  --brand: oklch(0.66 0.17 256);          /* blue-500 */
-  --brand-foreground: oklch(0.985 0 0);
-  --brand-soft: oklch(0.66 0.17 256 / 0.14);
 
-  --success: oklch(0.72 0.15 155);
-  --success-soft: oklch(0.72 0.15 155 / 0.14);
-  --warning: oklch(0.8 0.15 75);
-  --warning-soft: oklch(0.8 0.15 75 / 0.14);
-  --danger: oklch(0.68 0.19 22);
-  --danger-soft: oklch(0.68 0.19 22 / 0.14);
 
-  --chart-1: oklch(0.66 0.17 256);
-  --chart-2: oklch(0.65 0.19 293);
-  --chart-3: oklch(0.74 0.16 55);
-  --chart-4: oklch(0.72 0.14 165);
   --chart-5: oklch(0.68 0.19 15);
 
   --sidebar: var(--background);
@@ -210,20 +185,141 @@
 }
 
 /*
- * The sidebar and the sandbox pages are green; everything else keeps the blue brand.
- * Put it on a page's root, and on dialogs and toasts opened from it (they render outside).
+ * App color (Settings > Look, keys in lib/appearance.ts)
+ * ---------------------------------------------------------------------------
+ * Green is the base, so signed-out pages have it too. `AppLook` marks the page
+ * with the picked key and the root takes its values; `data-accent` on an element
+ * shows that color there (the swatches). All text pairs are at least 4.5:1.
+ *   --brand       text, icons, thin lines
+ *   --brand-fill  buttons, bars, marks: the strong shade (some colors turn muddy at the text shade)
+ * Status colors move when they'd look like the accent: "done" is blue in a green app.
  */
-.tone-green {
-  --brand: oklch(0.52 0.13 158);
+:root, [data-accent="green"] {
+  --brand: oklch(0.515 0.13 158);
+  --brand-fill: oklch(0.515 0.13 158);
   --brand-foreground: oklch(0.985 0 0);
-  --brand-soft: oklch(0.52 0.13 158 / 0.12);
-  --ring: oklch(0.6 0.13 158 / 0.5);
 }
-.dark .tone-green {
+:root {
+  --success: oklch(0.55 0.19 256);
+  --warning: oklch(0.7 0.16 70);
+  --danger: oklch(0.6 0.21 25);
+  --chart-1: var(--brand-fill);
+  --chart-2: oklch(0.58 0.2 293);  /* violet */
+  --chart-3: oklch(0.68 0.18 50);  /* orange */
+  --chart-4: oklch(0.6 0.19 256);  /* blue; emerald when the app isn't green */
+}
+:root, .dark {
+  --brand-soft: color-mix(in oklab, var(--brand) 13%, transparent);
+  --ring: color-mix(in oklab, var(--brand) 50%, transparent);
+  --success-soft: color-mix(in oklab, var(--success) 14%, transparent);
+  --warning-soft: color-mix(in oklab, var(--warning) 14%, transparent);
+  --danger-soft: color-mix(in oklab, var(--danger) 13%, transparent);
+}
+:root:has([data-app-accent]:not([data-app-accent="green"])) {
+  --success: oklch(0.6 0.15 155);
+  --chart-4: oklch(0.62 0.15 165);
+}
+:root:has([data-app-accent="blue"]), [data-accent="blue"] {
+  --brand: oklch(0.54 0.19 256);
+  --brand-fill: oklch(0.54 0.19 256);
+  --brand-foreground: oklch(0.985 0 0);
+}
+:root:has([data-app-accent="indigo"]), [data-accent="indigo"] {
+  --brand: oklch(0.555 0.24 277);
+  --brand-fill: oklch(0.511 0.262 277);
+  --brand-foreground: oklch(0.985 0 0);
+  --chart-2: oklch(0.6 0.2 352);
+}
+:root:has([data-app-accent="rose"]), [data-accent="rose"] {
+  --brand: oklch(0.56 0.22 6);
+  --brand-fill: oklch(0.575 0.23 6);
+  --brand-foreground: oklch(0.985 0 0);
+  --danger: oklch(0.57 0.2 33);
+}
+:root:has([data-app-accent="orange"]), [data-accent="orange"] {
+  --brand: oklch(0.545 0.15 53);
+  --brand-fill: oklch(0.69 0.18 50);
+  --brand-foreground: oklch(0.2 0.04 53);
+  --warning: oklch(0.76 0.155 92);
+  --chart-3: oklch(0.6 0.2 352);
+}
+
+.dark, .dark [data-accent="green"] {
   --brand: oklch(0.71 0.14 158);
-  --brand-foreground: oklch(0.19 0.03 158);
-  --brand-soft: oklch(0.71 0.14 158 / 0.14);
-  --ring: oklch(0.71 0.14 158 / 0.5);
+  --brand-fill: oklch(0.71 0.14 158);
+  --brand-foreground: oklch(0.18 0.03 158);
+}
+.dark {
+  --success: oklch(0.68 0.16 256);
+  --warning: oklch(0.8 0.15 75);
+  --danger: oklch(0.68 0.19 22);
+  --chart-1: var(--brand-fill);
+  --chart-2: oklch(0.65 0.19 293);
+  --chart-3: oklch(0.74 0.16 55);
+  --chart-4: oklch(0.66 0.17 256);
+}
+.dark:has([data-app-accent]:not([data-app-accent="green"])) {
+  --success: oklch(0.72 0.15 155);
+  --chart-4: oklch(0.72 0.14 165);
+}
+.dark:has([data-app-accent="blue"]), .dark [data-accent="blue"] {
+  --brand: oklch(0.68 0.17 256);
+  --brand-fill: oklch(0.68 0.17 256);
+  --brand-foreground: oklch(0.18 0.03 256);
+}
+.dark:has([data-app-accent="indigo"]), .dark [data-accent="indigo"] {
+  --brand: oklch(0.68 0.17 277);
+  --brand-fill: oklch(0.56 0.235 277);
+  --brand-foreground: oklch(0.985 0 0);
+  --chart-2: oklch(0.7 0.18 352);
+}
+.dark:has([data-app-accent="rose"]), .dark [data-accent="rose"] {
+  --brand: oklch(0.71 0.18 6);
+  --brand-fill: oklch(0.58 0.23 8);
+  --brand-foreground: oklch(0.985 0 0);
+  --danger: oklch(0.69 0.19 34);
+}
+.dark:has([data-app-accent="orange"]), .dark [data-accent="orange"] {
+  --brand: oklch(0.77 0.155 53);
+  --brand-fill: oklch(0.77 0.155 53);
+  --brand-foreground: oklch(0.18 0.03 53);
+  --warning: oklch(0.88 0.165 97);
+  --chart-3: oklch(0.7 0.18 352);
+}
+
+/*
+ * Fill style (Settings > Look): how strong `tone-fill` (badges, buttons, switches,
+ * checked boxes) and `tone-bar` (bars, session marks) are. `data-fill` on an
+ * element shows that style there. Ticks, dots, dial arcs and heatmaps stay solid.
+ */
+:root, [data-fill="light"] {
+  --fill-mix: 18%;
+  --fill-mix-hover: 27%;
+  --fill-solid: 0%;
+  --bar-mix: 48%;
+  --cell-mix: 0.62;
+}
+:root:has([data-app-fill="solid"]), [data-fill="solid"] {
+  --fill-mix: 100%;
+  --fill-mix-hover: 88%;
+  --fill-solid: 100%;
+  --bar-mix: 100%;
+  --cell-mix: 1;
+}
+
+/* Set `--tone` (+ `--tone-text`, `--tone-foreground`) to use another color, `--tone-under` for a solid backing. */
+@utility tone-fill {
+  background-color: color-mix(in oklab, var(--tone, var(--brand-fill)) var(--fill-mix), var(--tone-under, transparent));
+  color: color-mix(
+    in oklab,
+    var(--tone-foreground, var(--brand-foreground)) var(--fill-solid),
+    color-mix(in oklab, var(--tone-text, var(--brand)) 80%, var(--foreground))
+  );
+  /* A switch's knob: white on solid, the color itself on light. */
+  --fill-knob: color-mix(in oklab, white var(--fill-solid), var(--brand-fill));
+}
+@utility tone-bar {
+  background-color: color-mix(in oklab, var(--tone, var(--brand-fill)) var(--bar-mix), transparent);
 }
 
 @layer base {
@@ -310,6 +406,7 @@
 .mark-in {
   animation: mark-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   animation-delay: var(--at, 0s);
+  animation-play-state: var(--play, running);
 }
 @keyframes tint-in {
   from { opacity: 0; }
@@ -317,6 +414,23 @@
 .tint-in {
   animation: tint-in 0.6s ease-out backwards;
   animation-delay: var(--at, 0s);
+  animation-play-state: var(--play, running);
+}
+/* Bars and ticks grow from the bottom, lines from the left. `useDrawIn` holds them (`--play`) until they're in view. */
+@keyframes bar-in {
+  from { opacity: 0; transform: scaleY(0); }
+}
+.bar-in {
+  transform-origin: bottom;
+  animation: bar-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--at, 0s);
+  animation-play-state: var(--play, running);
+}
+.sweep-in {
+  transform-origin: left;
+  animation: history-bar 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--at, 0s);
+  animation-play-state: var(--play, running);
 }
 /* A session that was just logged: a highlight that fades out. */
 @keyframes row-wash {
@@ -324,7 +438,7 @@
 }
 .row-wash { animation: row-wash 1.8s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .mark-in, .tint-in, .row-wash { animation: none; }
+  .mark-in, .tint-in, .bar-in, .sweep-in, .row-wash { animation: none; }
 }
 
 /* Landing hero: a CSS entrance, so the text shows before (and without) JavaScript. */

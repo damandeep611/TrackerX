@@ -13,6 +13,7 @@ import { useDashboardInsights } from "@/hooks/useDashboardAnalytics";
 import { useSkillCards } from "@/hooks/useSkills";
 import { useTrackerHistory } from "@/hooks/useTracker";
 import { buildTakeaway } from "@/lib/insights";
+import type { TrackerDaySummary } from "@/types/tracker";
 import { ActivityHeatmap } from "./ActivityHeatmap";
 import { HoursPerDayCard } from "./HoursPerDayCard";
 import { SkillsSection } from "./SkillsSection";
@@ -92,10 +93,7 @@ export default function HomeDashboard({ firstName, today }: { firstName?: string
       ) : (
         <>
           <TrackerKpis byDate={byDate} today={today} />
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-            <HoursPerDayCard byDate={byDate} today={today} className="lg:col-span-3" />
-            <ActivityHeatmap byDate={byDate} today={today} onOpenDay={openDay} className="lg:col-span-2" />
-          </div>
+          <DaysRow byDate={byDate} today={today} onOpenDay={openDay} />
         </>
       )}
 
@@ -122,6 +120,26 @@ export default function HomeDashboard({ firstName, today }: { firstName?: string
 
       <AddSkillDialog open={adding} onOpenChange={setAdding} categories={categories} />
     </PageShell>
+  );
+}
+
+/** The two day charts. Pointing at a day in one lights it in the other. */
+function DaysRow({
+  byDate,
+  today,
+  onOpenDay,
+}: {
+  byDate: Map<string, TrackerDaySummary>;
+  today: string;
+  onOpenDay: (date: string) => void;
+}) {
+  const [pointed, setPointed] = useState<string | null>(null);
+  const shared = { byDate, today, pointed, onPoint: setPointed };
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+      <HoursPerDayCard {...shared} className="lg:col-span-3" />
+      <ActivityHeatmap {...shared} onOpenDay={onOpenDay} className="lg:col-span-2" />
+    </div>
   );
 }
 

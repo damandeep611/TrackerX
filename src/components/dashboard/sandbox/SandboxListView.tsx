@@ -65,7 +65,7 @@ export default function SandboxListView() {
   });
 
   return (
-    <PageShell className="tone-green">
+    <PageShell>
       <PageHeader
         title="Sandboxes"
         description={

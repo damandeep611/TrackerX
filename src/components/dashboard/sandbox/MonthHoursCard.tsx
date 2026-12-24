@@ -199,7 +199,7 @@ export function MonthHoursCard({ logs, today, createdAt, markers, selected, onSe
                 )}
                 style={{
                   ...at(0.15 + cell.dayNum * 0.018),
-                  ...(hasMinutes && { background: `color-mix(in oklch, var(--brand) ${fillPct}%, transparent)` }),
+                  ...(hasMinutes && { background: `color-mix(in oklch, var(--brand-fill) calc(${fillPct}% * var(--cell-mix)), transparent)` }),
                 }}
               >
                 <span className="tabular text-[11px] leading-none">{cell.dayNum}</span>

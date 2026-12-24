@@ -77,10 +77,11 @@ export function EndOfDayCard({
                     )}
                   >
                     <Checkbox
+                      tone="brand"
                       checked={t.carry}
                       disabled={readOnly || !!day.closedAt}
                       onCheckedChange={(v) => actions.updateTask(t.id, { carry: v === true })}
-                      className="mt-0.5 data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-brand-foreground dark:data-[state=checked]:bg-brand"
+                      className="mt-0.5"
                     />
                     <span className={cn("min-w-0 flex-1 wrap-break-word", t.carry ? "text-foreground" : "text-muted-foreground")}>
                       {t.title}

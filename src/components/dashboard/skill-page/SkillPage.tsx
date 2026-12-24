@@ -22,7 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import { SegmentedProgress } from "@/components/ui/metric";
+import { RollingText, SegmentedProgress } from "@/components/ui/metric";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -166,12 +166,14 @@ function ProgressCard({
         <div className="min-w-0 space-y-3">
           <div className="flex items-baseline justify-between gap-3">
             <div className="flex items-baseline gap-1">
-              <span className="tabular text-[32px] leading-none font-medium text-foreground">{total.value}</span>
+              <span className="tabular text-[32px] leading-none font-medium text-foreground">
+                <RollingText value={String(total.value)} />
+              </span>
               <span className="text-sm text-muted-foreground">
                 {total.unit} <span className="text-subtle-foreground">/ {skill.targetHours}h</span>
               </span>
             </div>
-            <span className="tabular text-sm text-muted-foreground">{Math.min(pct, 100).toFixed(0)}%</span>
+            <RollingText value={`${Math.min(pct, 100).toFixed(0)}%`} className="tabular text-sm text-muted-foreground" />
           </div>
           <SegmentedProgress
             value={insights.totalMinutes / 60}
@@ -187,7 +189,9 @@ function ProgressCard({
           {stats.map((s) => (
             <div key={s.label} className="min-w-16">
               <dt className="text-xs text-muted-foreground">{s.label}</dt>
-              <dd className="tabular mt-1 text-sm text-foreground">{s.value}</dd>
+              <dd className="tabular mt-1 text-sm text-foreground">
+                <RollingText value={s.value} />
+              </dd>
             </div>
           ))}
         </dl>

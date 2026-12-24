@@ -12,7 +12,7 @@ const buttonVariants = cva(
         /** High emphasis: near-black in light, near-white in dark. */
         default: "bg-primary text-primary-foreground shadow-panel hover:bg-primary/90",
         /** Brand accent: one per view, for the main call to action. */
-        brand: "bg-brand text-brand-foreground shadow-panel hover:bg-brand/90",
+        brand: "tone-fill hover:[--fill-mix:var(--fill-mix-hover)]",
         /** Bordered, sits on panels ("Details", "View all"). */
         outline:
           "border border-border bg-card text-foreground shadow-panel hover:bg-surface-2 hover:border-border-strong",

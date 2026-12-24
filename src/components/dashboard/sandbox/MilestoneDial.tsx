@@ -51,7 +51,7 @@ export function MilestoneDial({
           cy={C}
           r={R}
           fill="none"
-          stroke="var(--brand)"
+          stroke="var(--brand-fill)"
           strokeWidth={RING}
           strokeLinecap="round"
           transform={`rotate(-90 ${C} ${C})`}

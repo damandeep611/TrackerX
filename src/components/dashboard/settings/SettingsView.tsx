@@ -1,8 +1,7 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Card, CardHeader, CardTitle, Well } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader, PageShell } from "@/components/ui/page";
@@ -15,7 +14,8 @@ import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
 import type { SettingsPatch, UserSettings } from "@/types/settings";
 import { MAX_AVAILABLE_MINUTES } from "@/types/tracker";
-import { ThemeSwitcher } from "./ThemeSwitcher";
+import { LookSection } from "./LookSection";
+import { Row, Section } from "./parts";
 
 const CLOCKS = [
   { value: "12h", label: "12 hour" },
@@ -39,6 +39,8 @@ export function SettingsView({
   return (
     <PageShell width="narrow">
       <PageHeader title="Settings" description="Changes save as you make them." />
+
+      <LookSection settings={settings} onChange={onChange} />
 
       <Section title="Your day">
         <Row
@@ -99,7 +101,6 @@ export function SettingsView({
             <Switch aria-labelledby={id} checked={settings.showSandboxes} onCheckedChange={(showSandboxes) => onChange({ showSandboxes })} />
           )}
         />
-        <Row title="Theme" control={() => <ThemeSwitcher className="bg-surface-3 dark:bg-card" />} />
         <Row
           title="Clock"
           text="For times and the dial. A day longer than 12 hours always uses the 24 hour dial."
@@ -107,46 +108,6 @@ export function SettingsView({
         />
       </Section>
     </PageShell>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-      </CardHeader>
-      <Well className="divide-y divide-border/70 px-4 py-0">{children}</Well>
-    </Card>
-  );
-}
-
-function Row({
-  title,
-  text,
-  control,
-  children,
-}: {
-  title: string;
-  text?: string;
-  /** Gets the title's id, to label the control with it. */
-  control: (labelId: string) => ReactNode;
-  children?: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="py-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
-        <div className="min-w-0 flex-1 basis-52">
-          <h2 id={id} className="text-sm font-medium text-foreground">
-            {title}
-          </h2>
-          {text && <p className="mt-0.5 max-w-prose text-[13px] text-muted-foreground">{text}</p>}
-        </div>
-        {control(id)}
-      </div>
-      {children}
-    </div>
   );
 }
 

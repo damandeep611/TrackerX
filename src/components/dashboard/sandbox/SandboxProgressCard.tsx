@@ -165,7 +165,7 @@ function SessionRuler({
               className={cn(
                 "mark-in w-full rounded-[2px] transition-[height,background-color] duration-150 group-hover/mark:h-8 group-hover/mark:bg-foreground",
                 i % 2 ? "h-[18px]" : "h-[22px]",
-                !current || m.from >= current.from ? "bg-brand" : "bg-brand/50"
+                !current || m.from >= current.from ? "tone-bar" : "tone-bar [--tone:color-mix(in_oklab,var(--brand-fill)_55%,transparent)]"
               )}
               style={drawnAt(m.from)}
             />

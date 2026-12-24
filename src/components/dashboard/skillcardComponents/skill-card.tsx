@@ -92,14 +92,16 @@ function SkillCardBody({
       />
 
       <div className="flex items-start gap-3 px-2.5 pt-2">
-        <IconBadge icon={skill.icon} hints={[skill.skillName, skill.category]} color={color} />
+        <span className="transition-transform duration-200 ease-out group-hover:scale-110">
+          <IconBadge icon={skill.icon} hints={[skill.skillName, skill.category]} color={color} />
+        </span>
         <div className="min-w-0 flex-1">
           <h3 className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground">
             <span className="truncate">{skill.skillName}</span>
             {pending ? (
               <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
             ) : (
-              <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+              <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground -translate-x-1 translate-y-1 opacity-0 transition-[opacity,translate] duration-200 ease-out group-hover:translate-0 group-hover:opacity-100" />
             )}
           </h3>
           <p className="truncate text-xs text-muted-foreground">{skill.category}</p>
