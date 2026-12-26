@@ -4,12 +4,14 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { BlockTap } from "@/types/tracker";
 import { user } from "./auth-schema";
 import { skillCard } from "./schema";
 
@@ -61,6 +63,8 @@ export const trackerTasks = pgTable("tracker_tasks", {
   carriedFrom: date("carried_from", { mode: "string" }),
   /** "Break into blocks" preset: the first block's minutes (40, 50 or 90); null = no blocks. */
   blockSize: integer("block_size"),
+  /** Blocks ticked by tapping their chip, oldest tap first; other logged time fills the open blocks from the left. */
+  blockTaps: jsonb("block_taps").$type<BlockTap[]>().default([]).notNull(),
   /** Skill this counts toward (its logged time adds to the skill's hours), and one of that skill's tags. */
   skillId: uuid("skill_id").references((): AnyPgColumn => skillCard.id, { onDelete: "set null" }),
   skillTag: text("skill_tag"),

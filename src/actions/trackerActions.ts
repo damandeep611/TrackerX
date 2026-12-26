@@ -6,7 +6,7 @@ import { db } from "@/db/drizzle";
 import { trackerBacklog, trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
-import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, shiftDate, summarizeDay } from "@/lib/tracker";
+import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, keptTaps, shiftDate, summarizeDay } from "@/lib/tracker";
 import { resolveSkillLink } from "@/lib/skill-tags";
 import { defaultWindow } from "@/lib/user-settings";
 import { getUserNow, getUserToday } from "@/lib/user-today";
@@ -41,6 +41,20 @@ const CARRY_IN_LOOKBACK_DAYS = 14;
 
 const zMinutes = z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES).nullable();
 const zTitle = zText(MAX_TRACKER_TITLE_LENGTH);
+const zBlockSize = z
+  .number()
+  .int()
+  .refine((n) => (BLOCK_PRESETS as readonly number[]).includes(n))
+  .nullable();
+const zBlockTaps = z
+  .array(
+    z.object({
+      block: z.number().int().min(0).max(MAX_TRACKER_TASK_MINUTES),
+      // 0 = tapped off and held open.
+      minutes: z.number().int().min(0).max(MAX_TRACKER_TASK_MINUTES),
+    })
+  )
+  .max(100);
 /** A skill link: always sent together, checked with `resolveSkillLink`. */
 const zLink = { skillId: zId.nullable().optional(), skillTag: zSkillTag.nullable().optional() };
 
@@ -53,6 +67,7 @@ const taskCols = {
   carry: trackerTasks.carry,
   carriedFrom: trackerTasks.carriedFrom,
   blockSize: trackerTasks.blockSize,
+  blockTaps: trackerTasks.blockTaps,
   skillId: trackerTasks.skillId,
   skillTag: trackerTasks.skillTag,
 };
@@ -205,8 +220,9 @@ async function withLogs<T extends { id: string }>(tasks: T[]): Promise<Array<T &
 /**
  * The actual time moved from `before` to `after`: an increase is logged now,
  * a decrease trims the newest logs first (same rule as adjustLogs on the client).
+ * `undoTap`: a block chip was tapped off, so the newest log of exactly that length goes instead, if there is one.
  */
-async function writeActualChange(tx: Tx, taskId: string, before: number, after: number) {
+async function writeActualChange(tx: Tx, taskId: string, before: number, after: number, undoTap: boolean) {
   const delta = after - before;
   if (delta > 0) {
     await tx.insert(trackerTaskLogs).values({ taskId, minutes: delta });
@@ -219,6 +235,11 @@ async function writeActualChange(tx: Tx, taskId: string, before: number, after: 
     .from(trackerTaskLogs)
     .where(eq(trackerTaskLogs.taskId, taskId))
     .orderBy(desc(trackerTaskLogs.loggedAt));
+  const exact = undoTap ? logs.find((l) => l.minutes === cut) : undefined;
+  if (exact) {
+    await tx.delete(trackerTaskLogs).where(eq(trackerTaskLogs.id, exact.id));
+    return;
+  }
   const drop: string[] = [];
   for (const log of logs) {
     if (cut <= 0) break;
@@ -399,6 +420,8 @@ const addTaskInput = z.object({
   done: z.boolean().optional(),
   carry: z.boolean().optional(),
   carriedFrom: zDateKey.nullable().optional(),
+  blockSize: zBlockSize.optional(),
+  blockTaps: zBlockTaps.optional(),
   ...zLink,
   /** Insert at this index (Undo of a delete); appended when omitted. */
   index: z.number().int().min(0).max(MAX_TASKS_PER_DAY).optional(),
@@ -446,6 +469,8 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
           done: data.done ?? false,
           carry: data.carry ?? true,
           carriedFrom: data.carriedFrom ?? null,
+          blockSize: data.blockSize ?? null,
+          blockTaps: data.blockTaps ?? [],
           ...link,
         })
         .returning(taskCols);
@@ -476,12 +501,8 @@ const taskPatchInput = z.object({
       actualMinutes: zMinutes.optional(),
       done: z.boolean().optional(),
       carry: z.boolean().optional(),
-      blockSize: z
-        .number()
-        .int()
-        .refine((n) => (BLOCK_PRESETS as readonly number[]).includes(n))
-        .nullable()
-        .optional(),
+      blockSize: zBlockSize.optional(),
+      blockTaps: zBlockTaps.optional(),
       ...zLink,
     })
     .strict(),
@@ -531,13 +552,23 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
       await db.transaction(async (tx) => {
         if (data.patch.actualMinutes !== undefined) await lockDay(tx, task.dayId);
         const [row] = await tx
-          .select({ actual: trackerTasks.actualMinutes, done: trackerTasks.done })
+          .select({
+            actual: trackerTasks.actualMinutes,
+            done: trackerTasks.done,
+            estimateMinutes: trackerTasks.estimateMinutes,
+            blockSize: trackerTasks.blockSize,
+            blockTaps: trackerTasks.blockTaps,
+          })
           .from(trackerTasks)
           .where(eq(trackerTasks.id, task.id));
         const before = row?.actual ?? 0;
         if (data.patch.actualMinutes !== undefined) {
           await assertDayRoom(tx, task.dayId, task.date, (data.patch.actualMinutes ?? 0) - before);
-          await writeActualChange(tx, task.id, before, data.patch.actualMinutes ?? 0);
+          await writeActualChange(tx, task.id, before, data.patch.actualMinutes ?? 0, data.patch.blockTaps !== undefined);
+          // Time lowered by hand: the newest tapped blocks open again.
+          if (row && data.patch.blockTaps === undefined && (data.patch.actualMinutes ?? 0) < before) {
+            patch.blockTaps = keptTaps({ ...row, actualMinutes: data.patch.actualMinutes });
+          }
         } else if (data.patch.done === false && row?.done) {
           // Unticking: take back only the time the done panel added.
           const added = await tx

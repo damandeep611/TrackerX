@@ -31,7 +31,7 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [x] **Long titles wrap** (2026-12-12): task + tomorrow titles wrap, limit 600 chars (~100 words).
 - [x] **Close the day** **[migration]** (2026-12-12): ticked tasks go onto the Tomorrow list now; tasks read-only until Reopen day. Owner runs generate + migrate.
 - [x] **Backlog** **[migration]** (2026-12-12): `tracker_backlog`, BacklogCard under Done, pull to today / tomorrow, ⋯ Move to backlog (not for tasks with logged time). Owner runs generate + migrate.
-- [x] **Break into blocks** **[migration]** (2026-12-12, `tracker_tasks.block_size`, `BlockChips.tsx`): ⋯ presets 40/10, 50/10, 90/10 (ladder down by 10, repeats to the estimate, last block trimmed); chips log a block, last chip → done.
+- [x] **Break into blocks** **[migration]** (2026-12-12, `tracker_tasks.block_size`, `BlockChips.tsx`): ⋯ presets 40/10, 50/10, 90/10 (ladder down by 10, repeats to the estimate, last block trimmed); chips log a block, last chip → done. Any order + tap again to undo **[migration]** (2026-12-26, `tracker_tasks.block_taps`). Owner runs generate + migrate.
 - [x] **Dial option E** (2026-12-12; clock face: hour numbers, clock hand, Now / Left / Logged / Fits tiles).
 - [ ] ★ **Keyboard flow**: `N` focuses the add row; Tab between cells; Enter → next row; Space ticks done.
 - [ ] Repeating tasks ("every weekday") **[migration]**.

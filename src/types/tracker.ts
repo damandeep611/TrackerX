@@ -25,6 +25,14 @@ export interface TrackerTimeLog {
   fromDone: boolean;
 }
 
+/** A block ticked by tapping its chip (or, with 0 minutes, one tapped off and held open). */
+export interface BlockTap {
+  /** Index in the task's block ladder. */
+  block: number;
+  /** What the tap logged: less than the block when part of it was already filled. Undoing takes this back. */
+  minutes: number;
+}
+
 export interface TrackerTask {
   id: string;
   title: string;
@@ -38,6 +46,8 @@ export interface TrackerTask {
   carriedFrom: string | null;
   /** "Break into blocks" preset (first block, in minutes: one of `BLOCK_PRESETS`); null = none. */
   blockSize: number | null;
+  /** Blocks ticked by tapping, oldest tap first (see `blockStates`). */
+  blockTaps: BlockTap[];
   /** Skill this task's logged time counts toward; null = none. */
   skillId: string | null;
   /** One of that skill's tags. */
@@ -121,7 +131,7 @@ export interface TrackerDaySummary {
 export type TrackerHistoryTask = Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "logs">;
 
 export type TrackerTaskPatch = Partial<
-  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize" | "skillId" | "skillTag">
+  Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize" | "blockTaps" | "skillId" | "skillTag">
 >;
 
 export type TrackerDayPatch = Partial<

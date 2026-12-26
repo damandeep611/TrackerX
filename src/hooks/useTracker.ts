@@ -32,7 +32,7 @@ import { useHydrated } from "@/hooks/useHydrated";
 import { localDateKey } from "@/lib/duration";
 import { queryKeys } from "@/lib/query-keys";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
-import { adjustLogs, BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogRoom, withoutDoneLogs } from "@/lib/tracker";
+import { adjustLogs, BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogRoom, keptTaps, withoutDoneLogs } from "@/lib/tracker";
 import type {
   BacklogItem,
   SkillLink,
@@ -104,7 +104,7 @@ interface Op {
   skills?: (string | null | undefined)[];
 }
 
-const TASK_FIELDS = ["title", "estimateMinutes", "actualMinutes", "done", "carry", "skillId", "skillTag"] as const;
+const TASK_FIELDS = ["title", "estimateMinutes", "actualMinutes", "done", "carry", "blockSize", "skillId", "skillTag"] as const;
 
 /** Task changes that show on a linked skill: its hours, or the title its page lists. */
 const SKILL_FIELDS = ["title", "actualMinutes", "done", "skillId", "skillTag"] as const;
@@ -164,6 +164,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
     for (const f of TASK_FIELDS) {
       if (local[f] !== saved[f]) (patch as Record<string, unknown>)[f] = local[f];
     }
+    if (JSON.stringify(local.blockTaps) !== JSON.stringify(saved.blockTaps)) patch.blockTaps = local.blockTaps;
     if (Object.keys(patch).length > 0) updateTask(saved.id, patch);
   };
 
@@ -187,8 +188,12 @@ export function useTrackerActions(date: string): TrackerDayActions {
   /** A task after a patch, with its time logs kept in step (as the server does). */
   const patched = (t: TrackerTask, patch: TrackerTaskPatch): TrackerTask => {
     if (patch.actualMinutes !== undefined) {
-      const logs = adjustLogs(t.logs, t.actualMinutes ?? 0, patch.actualMinutes ?? 0, new Date().toISOString());
-      return { ...t, ...patch, logs };
+      const before = t.actualMinutes ?? 0;
+      const after = patch.actualMinutes ?? 0;
+      const logs = adjustLogs(t.logs, before, after, new Date().toISOString(), patch.blockTaps !== undefined);
+      const next = { ...t, ...patch, logs };
+      // Time lowered by hand: the newest tapped blocks open again.
+      return after < before && patch.blockTaps === undefined ? { ...next, blockTaps: keptTaps(next) } : next;
     }
     if (patch.done === false && t.done) return { ...t, ...patch, ...withoutDoneLogs(t) };
     return { ...t, ...patch };
@@ -247,6 +252,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
         carry: true,
         carriedFrom: null,
         blockSize: null,
+        blockTaps: [],
         skillId,
         skillTag,
         logs: [],
@@ -576,6 +582,7 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
                       carry: true,
                       carriedFrom: age(x),
                       blockSize: null,
+                      blockTaps: [],
                       skillId: x.skillId,
                       skillTag: x.skillTag,
                       logs: [],

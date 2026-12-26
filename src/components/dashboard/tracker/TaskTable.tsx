@@ -430,12 +430,17 @@ function TaskRow({
   const underTitle = start ? "col-start-3 -col-end-1" : "col-start-2 -col-end-1 sm:col-start-3";
 
   // Blocks follow the estimate; with none yet, one full ladder becomes the estimate.
-  const setBlocks = (preset: number | null) =>
-    onUpdate(
-      preset === null || task.estimateMinutes
-        ? { blockSize: preset }
-        : { blockSize: preset, estimateMinutes: blockLadder(preset, null).reduce((s, m) => s + m, 0) }
-    );
+  // Another preset is another ladder, so the ticked blocks start over (the logged time stays).
+  const setBlocks = (preset: number | null) => {
+    if (preset === task.blockSize) return;
+    onUpdate({
+      blockSize: preset,
+      blockTaps: [],
+      ...(preset !== null && !task.estimateMinutes
+        ? { estimateMinutes: blockLadder(preset, null).reduce((s, m) => s + m, 0) }
+        : {}),
+    });
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (readOnly || !reorderable || !e.altKey) return;
@@ -672,8 +677,8 @@ function TaskRow({
               task={task}
               readOnly={readOnly}
               logRoom={logRoom}
-              onLog={(m) =>
-                onUpdate({ actualMinutes: Math.min(MAX_TRACKER_TASK_MINUTES, (task.actualMinutes ?? 0) + m) })
+              onTap={(m, blockTaps) =>
+                onUpdate({ actualMinutes: (task.actualMinutes ?? 0) + m || null, blockTaps })
               }
               onFinish={(m) => settle(task.id, m)}
             />
