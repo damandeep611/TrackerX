@@ -42,17 +42,14 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [ ] Prompt for tasks carried over 3+ days.
 - [ ] Learning journal (all "one thing I learned"), weekly summary, copy day as Markdown.
 
-## 2. Rate limiting
-- [ ] Choose a store: Upstash Redis (env names still in `.env.example`) or a Postgres counter.
-- [ ] `fetchResourceMetadata` (~20/min/user), Better Auth `rateLimit` (needs a shared store), mutations (~120/min/user).
-- [ ] Return `{ success: false, error: "Too many requests…" }` so toasts show it.
+## 2. Rate limiting (built 2026-12-26)
+Postgres counter: 120 changes / 20 new skills or sandboxes a minute per user, sign-in per IP. See Conventions in `CLAUDE.md`.
+- [ ] Limit reads too, if a page is ever hammered (not counted now).
 
-## 3. Tests (none yet)
-- [ ] Vitest + a test DB (Neon branch or PGlite).
-- [ ] Ownership: user B can't touch user A's data via any action (`lib/ownership.ts`, `deleteSandboxLog`, `setMilestoneLabel`, tracker owners).
-- [ ] Validation: 1–180 min caps, `zLocalDate`, `zHttpUrl`, `safeNext`.
-- [ ] Pure helpers: `insights`, `milestones`, `duration`, `tracker` (`parseTrackerDuration`, `summarizeDay`, `estimateDrift`).
-- [ ] `bun run test` in GitHub Actions.
+## 3. Tests (built 2026-12-26)
+Vitest + PGlite: privacy, limits, tracker, skills, sandboxes, calculations, migrations vs schema; GitHub Actions on every push.
+- [ ] `skillTask.tags` is `varchar(50)` in a database built from the migrations (should be `text[]`): a task whose tags add up to more than about 50 characters can't be saved there. Check the live column, then a custom migration **[migration]**; after it, take the `KNOWN` line out of `tests/actions/schema.test.ts`.
+- [ ] Browser tests of the real pages (needs a way past Google sign-in).
 
 ## 4. Smoke test on the live site
 - [ ] Skill page: add task, status (click + S/X), log +15m / "1h 30m" / "4h" warning, Undo, delete, tags, Insights.

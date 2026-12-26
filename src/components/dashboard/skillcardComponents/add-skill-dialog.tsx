@@ -17,6 +17,7 @@ import { Chip } from "@/components/ui/chip";
 import { Label } from "@/components/ui/label";
 import { useAddSkillCard } from "@/hooks/useSkills";
 import { IconBadge } from "@/components/ui/icon-badge";
+import { errorText } from "@/lib/action-result";
 import { DEFAULT_SKILL_COLOR } from "@/lib/skill-colors";
 import type { ItemIconKey } from "@/lib/item-icons";
 import { ColorPicker, IconPicker } from "../IconPicker";
@@ -78,8 +79,8 @@ export function AddSkillDialog({
       toast.success(`${form.skillName.trim()} added`);
       onOpenChange(false);
       setForm(EMPTY);
-    } catch {
-      toast.error("Couldn't add the skill. Please try again.");
+    } catch (err) {
+      toast.error(errorText(err, "Couldn't add the skill. Please try again."));
     }
   };
 

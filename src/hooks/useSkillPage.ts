@@ -10,6 +10,7 @@ import {
 import { getSkillInsights, getSkillLinkedTime, getSkillSessions } from "@/actions/skillInsightsAction";
 import { getSkillTags, saveSkillTags } from "@/actions/skillTagAction";
 import { createTimeLog, deleteTimeLog } from "@/actions/timeLogAction";
+import { unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
 import { localDateKey } from "@/lib/duration";
 import type { NewSkillTask, SkillTagUse, SkillTask, SkillTaskPatch } from "@/types/skillDashboardTypes";
@@ -112,12 +113,6 @@ function useTaskCache(skillId: string) {
       queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all });
     },
   };
-}
-
-async function unwrap<T extends { success: boolean; error?: string }>(p: Promise<T>) {
-  const r = await p;
-  if (!r.success) throw new Error(r.error || "Something went wrong");
-  return r as Extract<T, { success: true }>;
 }
 
 export function useAddTask(skillId: string) {

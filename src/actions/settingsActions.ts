@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { trackerDays, userSettings } from "@/db/schema/schema";
 import { ACCENT_KEYS, FILL_KEYS } from "@/lib/appearance";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { readSettings } from "@/lib/user-settings";
 import { getUserToday } from "@/lib/user-today";
@@ -35,6 +36,8 @@ export async function updateSettings(
   input: z.input<typeof patchInput>
 ): Promise<{ success: true } | { success: false; error: string }> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(patchInput, input);
   if (!data) return { success: false, error: "Invalid input" };
   const patch = Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined));

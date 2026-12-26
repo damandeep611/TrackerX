@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { skillCard, skillTask, trackerBacklog, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedSkillTags } from "@/lib/skill-tags";
 import { parseInput, zId, zSkillTag } from "@/lib/validation";
@@ -33,6 +34,8 @@ export async function saveSkillTags(
   input: z.input<typeof saveInput>
 ): Promise<{ success: true } | { success: false; error: string }> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const parsed = saveInput.safeParse(input);
   if (!parsed.success) return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
   const { skillId, tags } = parsed.data;

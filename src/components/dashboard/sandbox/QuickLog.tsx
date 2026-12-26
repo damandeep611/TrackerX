@@ -4,6 +4,7 @@ import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { undoToast } from "@/components/ui/undo-toast";
 import { sessionNow, useLogSandboxTime } from "@/hooks/useSandbox";
+import { errorText } from "@/lib/action-result";
 import { formatDuration } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import { MAX_ENTRY_MINUTES } from "@/types/skillDashboardTypes";
@@ -21,7 +22,7 @@ export function useQuickLog(sandboxId: string, sandboxName: string) {
       log.mutate(sessionNow(minutes, title), {
         onSuccess: (entry) =>
           undoToast(`Logged ${formatDuration(minutes)} on “${truncate(sandboxName)}”`, () =>
-            remove.mutate(entry, { onError: () => toast.error("Couldn't undo that session") })
+            remove.mutate(entry, { onError: (e) => toast.error(errorText(e, "Couldn't undo that session")) })
           ),
         onError: (e) => toast.error(e.message || "Couldn't log the session"),
       });

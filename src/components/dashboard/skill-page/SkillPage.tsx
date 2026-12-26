@@ -29,6 +29,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useSkillInsights, useSkillLinkedTime, useSkillTasks } from "@/hooks/useSkillPage";
 import { useDeleteSkillCard, useUpdateSkillAppearance } from "@/hooks/useSkills";
 import { IconBadge } from "@/components/ui/icon-badge";
+import { errorText } from "@/lib/action-result";
 import { isItemIconKey, type ItemIconKey } from "@/lib/item-icons";
 import { cn } from "@/lib/utils";
 import { AppearanceDialog } from "../IconPicker";
@@ -220,8 +221,8 @@ function SkillMenu({ skill, onEditTags }: { skill: SkillMeta; onEditTags: () => 
     try {
       await updateAppearance.mutateAsync({ id: skill.id, icon, skillColor: color ?? skill.skillColor });
       router.refresh();
-    } catch {
-      toast.error("Couldn't save. Please try again.");
+    } catch (e) {
+      toast.error(errorText(e, "Couldn't save. Please try again."));
       throw new Error("save failed");
     }
   };
@@ -231,8 +232,8 @@ function SkillMenu({ skill, onEditTags }: { skill: SkillMeta; onEditTags: () => 
       await deleteSkill.mutateAsync(skill.id);
       toast.success(`${skill.skillName} deleted`);
       router.push("/dashboard");
-    } catch {
-      toast.error("Couldn't delete the skill. Please try again.");
+    } catch (e) {
+      toast.error(errorText(e, "Couldn't delete the skill. Please try again."));
       setConfirm(false);
     }
   };

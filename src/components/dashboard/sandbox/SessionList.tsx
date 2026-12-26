@@ -10,6 +10,7 @@ import { Card, CardAction, CardFooter, CardHeader, CardTitle, Well } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import { undoToast } from "@/components/ui/undo-toast";
 import { useLogSandboxTime } from "@/hooks/useSandbox";
+import { errorText } from "@/lib/action-result";
 import { formatDuration } from "@/lib/duration";
 import { daysBetween, formatDay, formatHours } from "@/lib/insights";
 import { duration, ease } from "@/lib/motion";
@@ -75,7 +76,7 @@ function useDeleteSession(sandboxId: string) {
       onSuccess: () =>
         undoToast(
           `Deleted ${formatDuration(log.minutes)}${log.title ? ` of “${log.title.length > 32 ? `${log.title.slice(0, 31)}…` : log.title}”` : ""}`,
-          () => restoreLog.mutate(log, { onError: () => toast.error("Couldn't bring that session back") })
+          () => restoreLog.mutate(log, { onError: (e) => toast.error(errorText(e, "Couldn't bring that session back")) })
         ),
       onError: (e) => toast.error(e.message || "Couldn't delete the session"),
     });

@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lt, sql } from "drizzle-or
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { trackerBacklog, trackerDays, trackerTaskLogs, trackerTasks, trackerTomorrow } from "@/db/schema/schema";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
 import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, keptTaps, shiftDate, summarizeDay } from "@/lib/tracker";
@@ -398,6 +399,8 @@ const dayPatchInput = z.object({
 
 export async function updateTrackerDay(input: z.input<typeof dayPatchInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(dayPatchInput, input);
   if (!data) return fail(INVALID);
   const patch = Object.fromEntries(Object.entries(data.patch).filter(([, v]) => v !== undefined));
@@ -440,6 +443,8 @@ const addTaskInput = z.object({
 
 export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promise<Result<{ task: TrackerTask }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(addTaskInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -512,6 +517,8 @@ const currentInput = z.object({ date: zDateKey, taskId: zId.nullable() });
 
 export async function setCurrentTask(input: z.input<typeof currentInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(currentInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -537,6 +544,8 @@ export async function setCurrentTask(input: z.input<typeof currentInput>): Promi
 
 export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(taskPatchInput, input);
   if (!data) return fail(INVALID);
   return guard(async () => {
@@ -600,6 +609,8 @@ const completeInput = z.object({
 /** Done panel: log `minutes` now and mark the task done, in one write. */
 export async function completeTrackerTask(input: z.input<typeof completeInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(completeInput, input);
   if (!data) return fail(INVALID);
   return guard(async () => {
@@ -632,6 +643,8 @@ export async function completeTrackerTask(input: z.input<typeof completeInput>):
 
 export async function deleteTrackerTask(taskId: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const id = tryParseInput(zId, taskId);
   if (!id) return fail(INVALID);
   return guard(async () => {
@@ -650,6 +663,8 @@ const reorderInput = z.object({
 /** Saves the task order. Ids not in the day are ignored; tasks missing from the list keep their relative order at the end. */
 export async function reorderTrackerTasks(input: z.input<typeof reorderInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(reorderInput, input);
   if (!data) return fail(INVALID);
   const day = await findDay(userId, data.date);
@@ -684,6 +699,8 @@ export async function addTomorrowItem(
   input: z.input<typeof addTomorrowInput>
 ): Promise<Result<{ item: TomorrowItem }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(addTomorrowInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -711,6 +728,8 @@ const tomorrowPatchInput = z.object({
 
 export async function updateTomorrowItem(input: z.input<typeof tomorrowPatchInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(tomorrowPatchInput, input);
   if (!data) return fail(INVALID);
   return guard(async () => {
@@ -725,6 +744,8 @@ export async function updateTomorrowItem(input: z.input<typeof tomorrowPatchInpu
 
 export async function removeTomorrowItem(id: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const itemId = tryParseInput(zId, id);
   if (!itemId) return fail(INVALID);
   return guard(async () => {
@@ -747,6 +768,8 @@ const dateInput = z.object({ date: zDateKey });
  */
 export async function importCarryIn(input: z.input<typeof dateInput>): Promise<Result<{ added: number }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(dateInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -812,6 +835,8 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
 
 export async function dismissCarryIn(input: z.input<typeof dateInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(dateInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -831,6 +856,8 @@ export async function dismissCarryIn(input: z.input<typeof dateInput>): Promise<
  */
 export async function closeTrackerDay(input: z.input<typeof dateInput>): Promise<Result<{ moved: number }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(dateInput, input);
   if (!data) return fail(INVALID);
   const dayId = await ensureDay(userId, data.date);
@@ -890,6 +917,8 @@ export async function closeTrackerDay(input: z.input<typeof dateInput>): Promise
 /** "Reopen day": the items Close the day moved leave the Tomorrow list and the tasks can be edited again. */
 export async function reopenTrackerDay(input: z.input<typeof dateInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(dateInput, input);
   if (!data) return fail(INVALID);
   const day = await findDay(userId, data.date);
@@ -949,6 +978,8 @@ const addBacklogInput = z.object({
 
 export async function addBacklogItem(input: z.input<typeof addBacklogInput>): Promise<Result<{ item: BacklogItem }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(addBacklogInput, input);
   if (!data) return fail(INVALID);
   if ((await backlogCount(userId)) >= MAX_BACKLOG_ITEMS) return fail(BACKLOG_FULL);
@@ -976,6 +1007,8 @@ const backlogPatchInput = z.object({
 
 export async function updateBacklogItem(input: z.input<typeof backlogPatchInput>): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(backlogPatchInput, input);
   if (!data) return fail(INVALID);
   return guard(async () => {
@@ -993,6 +1026,8 @@ export async function updateBacklogItem(input: z.input<typeof backlogPatchInput>
 
 export async function removeBacklogItem(id: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const itemId = tryParseInput(zId, id);
   if (!itemId) return fail(INVALID);
   return guard(async () => {
@@ -1015,6 +1050,8 @@ const pullInput = z.object({
  */
 export async function pullBacklogItems(input: z.input<typeof pullInput>): Promise<Result<{ added: number }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const data = tryParseInput(pullInput, input);
   if (!data) return fail(INVALID);
   const items = await db
@@ -1081,6 +1118,8 @@ export async function pullBacklogItems(input: z.input<typeof pullInput>): Promis
  */
 export async function moveTaskToBacklog(taskId: string): Promise<Result<{ item: BacklogItem }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const id = tryParseInput(zId, taskId);
   if (!id) return fail(INVALID);
   return guard(async () => {

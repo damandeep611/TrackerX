@@ -15,6 +15,7 @@ import { user } from "./auth-schema";
 export * from "./sandbox-schema";
 export * from "./tracker-schema";
 export * from "./settings-schema";
+export * from "./rate-limit-schema";
 
 export const skillCard = pgTable("skillcard", {
   id: uuid("id").primaryKey().defaultRandom(),

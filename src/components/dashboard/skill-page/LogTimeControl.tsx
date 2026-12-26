@@ -8,6 +8,7 @@ import { FloatUp } from "@/components/ui/metric";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { undoToast } from "@/components/ui/undo-toast";
 import { useLogTime } from "@/hooks/useSkillPage";
+import { errorText } from "@/lib/action-result";
 import { formatDuration, parseDuration } from "@/lib/duration";
 import { cn } from "@/lib/utils";
 import { MAX_ENTRY_MINUTES } from "@/types/skillDashboardTypes";
@@ -50,7 +51,7 @@ export function LogTimeControl({
           undoToast(`Logged ${formatDuration(minutes)} on “${truncate(taskTitle)}”`, () =>
             undo.mutate(
               { entryId, taskId, minutes },
-              { onError: () => toast.error("Couldn't undo that entry") }
+              { onError: (e) => toast.error(errorText(e, "Couldn't undo that entry")) }
             )
           ),
         onError: (e) => toast.error(e.message || "Couldn't log time"),

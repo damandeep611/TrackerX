@@ -4,6 +4,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { sandboxes, sandboxLogs, sandboxMilestones } from "@/db/schema/schema";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { assertSandboxOwner, NotFoundError } from "@/lib/ownership";
 import { buildProjectInsights, INSIGHTS_WINDOW_DAYS, lastNDays } from "@/lib/insights";
@@ -146,6 +147,8 @@ export async function createSandbox(data: {
   icon?: string;
 }): Promise<Result<{ sandbox: SandboxSummary }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId, "create");
+  if (busy) return busy;
   const input = tryParseInput(sandboxInput, data);
   if (!input) return fail("Give the sandbox a name and a target of at least 1 hour");
 
@@ -172,6 +175,8 @@ export async function createSandbox(data: {
 
 export async function deleteSandbox(sandboxId: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const id = tryParseInput(zId, sandboxId);
   if (!id) return fail("Sandbox not found");
 
@@ -185,6 +190,8 @@ export async function deleteSandbox(sandboxId: string): Promise<Result> {
 
 export async function setSandboxIcon(data: { sandboxId: string; icon: string }): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = tryParseInput(z.object({ sandboxId: zId, icon: zIcon }), data);
   if (!input) return fail("Pick one of the icons");
 
@@ -294,6 +301,8 @@ export async function getSandboxLogs(sandboxId: string): Promise<SandboxLog[]> {
 /** Log a session that ended now, on the user's local date. */
 export async function logSandboxSession(data: NewSandboxLog): Promise<Result<{ log: SandboxLog }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const parsed = logInput.safeParse(data);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Invalid session");
   const input = parsed.data;
@@ -318,6 +327,8 @@ export async function restoreSandboxLog(
   data: NewSandboxLog & { createdAt: string }
 ): Promise<Result<{ log: SandboxLog }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = tryParseInput(restoreInput, data);
   if (!input) return fail("Invalid session");
   if (!(await ownsSandbox(input.sandboxId, userId))) return fail("Sandbox not found");
@@ -338,6 +349,8 @@ export async function restoreSandboxLog(
 /** Remove a session (the Undo toast and the delete button in the session list). */
 export async function deleteSandboxLog(logId: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const id = tryParseInput(zId, logId);
   if (!id) return fail("Session not found");
 
@@ -366,6 +379,8 @@ export async function setMilestoneLabel(data: {
   label: string | null;
 }): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = tryParseInput(milestoneInput, data);
   if (!input) return fail("Invalid milestone");
   if (!(await ownsSandbox(input.sandboxId, userId))) return fail("Sandbox not found");

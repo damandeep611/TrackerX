@@ -6,6 +6,7 @@ import { toast } from "react-hot-toast";
 import { Card } from "@/components/ui/card";
 import { AnimatedNumber, RollingText } from "@/components/ui/metric";
 import { useSetMilestone } from "@/hooks/useSandbox";
+import { errorText } from "@/lib/action-result";
 import { formatDuration } from "@/lib/duration";
 import { daysBetween, etaAtPace, formatDay, formatHours, weeklyPace, type SkillInsights } from "@/lib/insights";
 import type { Marker } from "@/lib/milestones";
@@ -258,7 +259,7 @@ function StretchName({
       if (label === marker.label) return;
       setMilestone.mutate(
         { hourMark: marker.hourMark, label },
-        { onError: () => toast.error("Couldn't save the name") }
+        { onError: (e) => toast.error(errorText(e, "Couldn't save the name")) }
       );
     };
     return (

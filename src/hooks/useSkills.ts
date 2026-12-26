@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addSkillCard, deleteSkillCard, getSkillCard, updateSkillAppearance } from "@/actions/skillCardAction";
+import { unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
 
 export type SkillListItem = Awaited<ReturnType<typeof getSkillCard>>[number];
@@ -18,7 +19,7 @@ export function useSkillCards() {
 export function useAddSkillCard() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: addSkillCard,
+    mutationFn: (input: Parameters<typeof addSkillCard>[0]) => unwrap(addSkillCard(input)),
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.skills.list() }),
   });
 }
@@ -26,7 +27,7 @@ export function useAddSkillCard() {
 export function useDeleteSkillCard() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: deleteSkillCard,
+    mutationFn: (id: string) => unwrap(deleteSkillCard(id)),
     // Optimistically drop the card; roll back if the server refuses.
     onMutate: async (skillId: string) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.skills.list() });
@@ -51,7 +52,7 @@ export function useDeleteSkillCard() {
 export function useUpdateSkillAppearance() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: updateSkillAppearance,
+    mutationFn: (input: Parameters<typeof updateSkillAppearance>[0]) => unwrap(updateSkillAppearance(input)),
     onMutate: async (input: { id: string; skillColor: string; icon: string }) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.skills.list() });
       const previous = queryClient.getQueryData<SkillListItem[]>(queryKeys.skills.list());

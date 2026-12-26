@@ -4,6 +4,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { skillTask, timeLog } from "@/db/schema/schema";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedSkill, NotFoundError } from "@/lib/ownership";
 import { recomputeSkillHours } from "@/lib/skill-hours";
@@ -108,6 +109,8 @@ export async function getSkillTasks(skillId: string): Promise<SkillTask[]> {
 
 export async function addSkillTask(data: NewSkillTask): Promise<Result<{ task: SkillTask }>> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = tryParseInput(newTaskInput, data);
   if (!input) return INVALID;
 
@@ -143,6 +146,8 @@ export async function updateSkillTask(
   patch: SkillTaskPatch
 ): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = tryParseInput(patchInput, { taskId, skillId, patch });
   if (!input) return INVALID;
   const p = input.patch;
@@ -176,6 +181,8 @@ export async function updateSkillTask(
 
 export async function deleteSkillTask(taskId: string, skillId: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const ids = tryParseInput(z.object({ taskId: zId, skillId: zId }), { taskId, skillId });
   if (!ids) return INVALID;
 

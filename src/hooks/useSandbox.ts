@@ -15,6 +15,7 @@ import {
   setSandboxIcon,
 } from "@/actions/sandboxActions";
 import { localDateKey } from "@/lib/duration";
+import { unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
 import type {
   SandboxLog,
@@ -33,12 +34,6 @@ type List = Awaited<ReturnType<typeof getSandboxes>>;
 
 const isTemp = (id: string) => id.startsWith("temp-");
 const tempId = () => `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-async function unwrap<T extends { success: boolean; error?: string }>(p: Promise<T>) {
-  const r = await p;
-  if (!r.success) throw new Error(r.error || "Something went wrong");
-  return r as Extract<T, { success: true }>;
-}
 
 /* ---------------------------------- reads --------------------------------- */
 

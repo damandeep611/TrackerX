@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "react-hot-toast";
 import { getSettings, updateSettings } from "@/actions/settingsActions";
+import { errorText, unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
 import { DEFAULT_SETTINGS, type SettingsPatch, type UserSettings } from "@/types/settings";
 
@@ -20,15 +21,12 @@ export function useUpdateSettings(): (patch: SettingsPatch) => void {
     mutationKey,
     // One at a time, in order, so two quick switches can't land the wrong way round.
     scope: { id: "settings" },
-    mutationFn: async (patch: SettingsPatch) => {
-      const r = await updateSettings(patch);
-      if (!r.success) throw new Error(r.error);
-    },
+    mutationFn: (patch: SettingsPatch) => unwrap(updateSettings(patch)),
     onMutate: async (patch) => {
       await qc.cancelQueries({ queryKey: key });
       qc.setQueryData<UserSettings>(key, (s) => ({ ...(s ?? DEFAULT_SETTINGS), ...patch }));
     },
-    onError: () => toast.error("Couldn't save that setting"),
+    onError: (e) => toast.error(errorText(e, "Couldn't save that setting")),
     onSettled: (_r, _e, patch) => {
       // The refetch also undoes a change that failed; only once nothing else is on its way.
       if (qc.isMutating({ mutationKey }) <= 1) qc.invalidateQueries({ queryKey: key });

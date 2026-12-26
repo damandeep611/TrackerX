@@ -30,6 +30,7 @@ import {
 import { undoToast } from "@/components/ui/undo-toast";
 import { useHydrated } from "@/hooks/useHydrated";
 import { localDateKey } from "@/lib/duration";
+import { unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
 import { adjustLogs, BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogRoom, keptTaps, withoutDoneLogs } from "@/lib/tracker";
@@ -52,12 +53,6 @@ import type {
 
 const isTemp = (id: string) => id.startsWith("temp-");
 const tempId = () => `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-async function unwrap<T extends { success: boolean; error?: string }>(p: Promise<T>) {
-  const r = await p;
-  if (!r.success) throw new Error(r.error || "Something went wrong");
-  return r as Extract<T, { success: true }>;
-}
 
 /* ---------------------------------- reads --------------------------------- */
 

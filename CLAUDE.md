@@ -14,15 +14,17 @@ Open work: `features-todo.md`. Current product direction (tracker as the one pla
 
 ## Working rules
 - **The owner runs all git and DB commands** (commit, push, `bun run generate`, `bun run migrate`). Never run them and never add a co-author line; give the owner the commands.
-- One task at a time. Finish with `bun run build` + `bun run lint` (0 errors, 0 warnings), update this file if structure or conventions changed, then ask before starting the next task.
+- One task at a time. Finish with `bun run build` + `bun run lint` (0 errors, 0 warnings) + `bun run test`, update this file if structure or conventions changed, then ask before starting the next task.
 - Never read `.env*` other than `.env.example`.
 - Port 3000 is the owner's other project; never kill it. Stop dev servers by PID.
 
 ## Stack
-Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · react-hot-toast · bun (pnpm is broken on the owner's machine). No tests and no rate limiting yet.
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind 4 + shadcn/ui + Radix · `motion` (import from `"motion/react"`) · next-themes · Neon Postgres (`@neondatabase/serverless` Pool) + Drizzle 0.45 · Better Auth 1.7 (Google only) · TanStack Query 5 over Server Actions · Recharts via `ui/chart.tsx` · lucide-react (the only icon set) · zod 4 · date-fns · react-hot-toast · bun (pnpm is broken on the owner's machine) · Vitest + PGlite.
 
 ## Commands
 - `bun run dev` / `bun run build` / `bun run lint` (`eslint .`, flat config).
+- `bun run test` (Vitest; one file: `bun run test privacy`). Not `bun test`, that is bun's own runner. GitHub Actions (`.github/workflows/checks.yml`) runs lint, test and build on every push.
+- Adding a package: keep `bun.lock` **and** `pnpm-lock.yaml` in step (the second with `npx pnpm@10 install --lockfile-only --ignore-scripts` in a scratch copy of the two files).
 - DB: `bun run generate` + `bun run migrate` (files in `migrations/`; `0033` = `tracker_task_logs`). **Never `drizzle:push`.** If `drizzle-kit migrate` exits 1 without an error, run the drizzle-orm migrator in a small node script to see it.
 
 ## Where things are
@@ -41,9 +43,11 @@ src/components/landing/  landing page ("notebook"): Hero, DayTimeline (a Monday 
                     Instrument Sans (`font-landing`), loaded only on `/`
 src/db/schema/      schema.ts (skills; re-exports sandbox-schema + tracker-schema), auth-schema.ts
 src/hooks/          domain hooks (useSkills, useSkillPage, useSandbox, useTracker, useDashboardAnalytics) + UI hooks (useNowMinute, useDialMode, useDrawIn)
-src/lib/            server-only: require-user, ownership, validation (zod helpers), skill-hours, skill-tags, skill-time, user-today, user-settings
-                    pure: duration, insights, milestones, tracker, day-clock, query-keys, appearance (app color + fill keys), skill-colors, item-icons, safe-next
+src/lib/            server-only: require-user, rate-limit, ownership, validation (zod helpers), skill-hours, skill-tags, skill-time, user-today, user-settings
+                    pure: action-result (`unwrap`, `errorText` for toasts), duration, insights, milestones, tracker, day-clock, query-keys, appearance (app color + fill keys), skill-colors, item-icons, safe-next
 src/types/          shared types + limits: MAX_ENTRY_MINUTES = 180, MAX_TRACKER_TASK_MINUTES = 720, MAX_TRACKER_TITLE_LENGTH = 600, MILESTONE_STEP_HOURS = 20
+tests/              actions/ (real Server Actions on an in-memory Postgres built from migrations/), unit/ (pure helpers),
+                    support/ (db.ts, setup.ts = what is mocked, world.ts = `freshWorld()`: clock at Wed 2026-12-16 15:00, users alice + bob)
 src/proxy.ts        sends signed-out /dashboard/* visits to /sign-in?next=… (UX only, not an auth check)
 ```
 
@@ -76,7 +80,10 @@ Every dashboard page: server prefetch → `HydrationBoundary` → client compone
 - All FKs cascade (except `tracker_days.current_task_id` and the tracker tables' `skill_id` → `ON DELETE SET NULL`: deleting a skill keeps the day's tasks and time), so delete the parent only. Sandbox and tracker child tables have no `userId`: check ownership through the parent.
 
 ## Conventions
-- **Server Actions**: `const userId = await requireUser()` → validate with zod (`parseInput`, or `tryParseInput` when returning `{ success, error }`) → check ownership of every client id (`lib/ownership.ts`) → scope every query by user. Every export of a `"use server"` file is a public endpoint, so internal helpers go in `src/lib/` with `import "server-only"`. Use `db.transaction` for multi-table writes.
+- **Server Actions**: `const userId = await requireUser()` → if it changes something, `const busy = await overLimit(userId); if (busy) return busy;` → validate with zod (`parseInput`, or `tryParseInput` when returning `{ success, error }`) → check ownership of every client id (`lib/ownership.ts`) → scope every query by user. Every export of a `"use server"` file is a public endpoint, so internal helpers go in `src/lib/` with `import "server-only"`. Use `db.transaction` for multi-table writes. Return expected errors as `{ success: false, error }` (Next.js hides thrown messages in production).
+- **New Server Action**: add it to `calls` in `tests/actions/privacy.test.ts` (the run fails until you do). It is then checked as another user, signed out and over the limit; name reads `get…`.
+- **New table or column**: run `bun run generate` before `bun run test`; the test database comes from `migrations/`, and `schema.test.ts` compares it with `src/db/schema`.
+- **Rate limits** (`lib/rate-limit.ts`, table `rate_limits`): 120 changes a minute per user, 20 new skills / sandboxes; reads aren't counted. Better Auth's own limits (production only, per IP) count in the same table. If counting fails, the change goes through.
 - **Auth**: use `requireUser()` / `requirePageUser(path)` / `getCurrentUser()` from `@/lib/require-user`, never `auth.api.getSession`.
 - **Fetching**: the server page calls `requirePageUser`/`requireUser` first, then `getQueryClient()` → `prefetchQuery` (keys from `lib/query-keys.ts`) → `HydrationBoundary`. Clients read through the domain hook. No `useEffect` fetching.
 - **Mutations**: in hooks; optimistic `setQueryData` in `onMutate`, rollback in `onError`, targeted `invalidateQueries` in `onSettled`. Skip `temp-` ids in follow-up actions. Reversible actions use `undoToast`, not a confirm dialog.

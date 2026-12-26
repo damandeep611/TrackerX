@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { timeLog } from "@/db/schema/schema";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedTask } from "@/lib/ownership";
 import { recomputeSkillHours } from "@/lib/skill-hours";
@@ -28,6 +29,8 @@ export async function createTimeLog(
   data: NewTimeLog
 ): Promise<{ success: true; id: string } | { success: false; error: string }> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const parsed = newTimeLogInput.safeParse(data);
   if (!parsed.success) {
     return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid time entry" };
@@ -64,6 +67,8 @@ export async function deleteTimeLog(
   timeLogId: string
 ): Promise<{ success: boolean; error?: string }> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   if (!tryParseInput(zId, timeLogId)) return { success: false, error: "Time log not found" };
 
   try {

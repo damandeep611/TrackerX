@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCreateSandbox, useDeleteSandbox } from "@/hooks/useSandbox";
 import { IconBadge } from "@/components/ui/icon-badge";
+import { errorText } from "@/lib/action-result";
 import type { ItemIconKey } from "@/lib/item-icons";
 import { IconPicker } from "../IconPicker";
 
@@ -155,8 +156,8 @@ export function DeleteSandboxDialog({
       toast.success(`${sandbox.name} deleted`);
       onOpenChange(false);
       if (redirectTo) router.push(redirectTo);
-    } catch {
-      toast.error("Couldn't delete the sandbox. Please try again.");
+    } catch (e) {
+      toast.error(errorText(e, "Couldn't delete the sandbox. Please try again."));
       onOpenChange(false);
     }
   };

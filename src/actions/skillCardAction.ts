@@ -4,6 +4,7 @@ import { skillCard } from "@/db/schema/schema";
 import { and, eq, getTableColumns, like, sql } from "drizzle-orm";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
+import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getTagUses, resolveTags } from "@/lib/skill-tags";
 import { skillTime } from "@/lib/skill-time";
@@ -27,6 +28,8 @@ const skillCardInput = z.object({
     .refine((t) => new Set(t.map((x) => x.toLowerCase())).size === t.length, "Two tags have the same name")
     .default([]),
 });
+
+type Result = { success: true } | { success: false; error: string };
 
 const appearanceInput = z.object({ id: zId, skillColor: zColor, icon: zIcon });
 
@@ -97,8 +100,10 @@ export async function addSkillCard(data: {
   icon?: string;
   description?: string;
   tags?: string[];
-}) {
+}): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId, "create");
+  if (busy) return busy;
   const input = parseInput(skillCardInput, data);
 
   const slug = await generateSlug(input.skillName, userId);
@@ -116,10 +121,14 @@ export async function addSkillCard(data: {
     slug,
     userId,
   });
+
+  return { success: true };
 }
 
-export async function deleteSkillCard(id: string) {
+export async function deleteSkillCard(id: string): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   id = parseInput(zId, id);
 
   // Tasks and time logs are removed by ON DELETE CASCADE (PERF-07).
@@ -131,8 +140,10 @@ export async function deleteSkillCard(id: string) {
 }
 
 /** Change a skill's icon and color (the badge on its card and page). */
-export async function updateSkillAppearance(data: { id: string; skillColor: string; icon: string }) {
+export async function updateSkillAppearance(data: { id: string; skillColor: string; icon: string }): Promise<Result> {
   const userId = await requireUser();
+  const busy = await overLimit(userId);
+  if (busy) return busy;
   const input = parseInput(appearanceInput, data);
 
   await db
