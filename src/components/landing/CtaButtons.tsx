@@ -1,28 +1,11 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
-/** Signed in → "Open dashboard"; signed out → one-click Google sign-in. */
-export function PrimaryCta({
-  signedIn,
-  size = "lg",
-  className,
-}: {
-  signedIn: boolean;
-  size?: "default" | "lg";
-  className?: string;
-}) {
-  if (signedIn) {
-    return (
-      <Button asChild size={size} className={cn("group/cta", className)}>
-        <Link href="/dashboard">
-          Open dashboard
-          <ArrowRight className="transition-transform duration-200 group-hover/cta:translate-x-0.5" />
-        </Link>
-      </Button>
-    );
-  }
-  return <GoogleSignInButton size={size} className={cn(className)} />;
+/** Signed in → the dashboard; signed out → the sign-in page. */
+export function PrimaryCta({ signedIn }: { signedIn: boolean }) {
+  return (
+    <Button asChild size="lg" className="h-[46px] rounded-full px-6 text-[15px] transition-[background-color,translate] duration-200 hover:-translate-y-0.5">
+      <Link href={signedIn ? "/dashboard" : "/sign-in"}>{signedIn ? "Open dashboard" : "Start with today"}</Link>
+    </Button>
+  );
 }

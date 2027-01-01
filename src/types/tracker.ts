@@ -137,7 +137,7 @@ export interface TrackerDaySummary {
 }
 
 /** A task as History shows it. */
-export type TrackerHistoryTask = Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "logs">;
+export type TrackerHistoryTask = Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "logs" | "skillId">;
 
 export type TrackerTaskPatch = Partial<
   Pick<TrackerTask, "title" | "estimateMinutes" | "actualMinutes" | "done" | "carry" | "blockSize" | "blockTaps" | "skillId" | "skillTag">
@@ -163,7 +163,7 @@ export interface SkillOption {
   tags: string[];
 }
 
-/** A task with no day yet (the Backlog tab). */
+/** A task with no day yet (the backlog). */
 export interface BacklogItem {
   id: string;
   title: string;
@@ -178,7 +178,7 @@ export interface BacklogItem {
 
 export type BacklogPatch = Partial<Pick<BacklogItem, "title" | "estimateMinutes" | "skillId" | "skillTag">>;
 
-/** The Backlog tab's changes; `pull` moves items into the open day or its Tomorrow list. */
+/** The backlog's changes; `pull` moves items into the open day or its Tomorrow list. */
 export interface TrackerBacklogActions {
   add: (input: { title: string; estimateMinutes: number | null }) => void;
   update: (id: string, patch: BacklogPatch) => void;

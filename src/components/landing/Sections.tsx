@@ -1,23 +1,14 @@
 import { Brand } from "@/components/brand";
 import { PrimaryCta } from "./CtaButtons";
-import { DayTimeline } from "./DayTimeline";
-import { OverTheWeeks } from "./OverTheWeeks";
+import { DaySteps } from "./DaySteps";
 
 const column = "mx-auto w-full max-w-6xl px-6";
 
 export function DaySection() {
   return (
-    <section id="day" aria-label="A day with clockeden" className={`${column} scroll-mt-20 pt-24 sm:pt-32`}>
-      <DayTimeline />
+    <section id="day" aria-label="A day with clockeden" className={`${column} scroll-mt-20 max-lg:pt-16`}>
+      <DaySteps />
     </section>
-  );
-}
-
-export function Inside() {
-  return (
-    <div id="inside" className={`${column} scroll-mt-20 pt-32 sm:pt-40`}>
-      <OverTheWeeks />
-    </div>
   );
 }
 
@@ -76,7 +67,7 @@ export function FinalCta({ signedIn }: { signedIn: boolean }) {
         Tomorrow&apos;s list can start tonight.
       </h2>
       <div className="mt-9 flex justify-center">
-        <PrimaryCta signedIn={signedIn} className="h-11 rounded-full px-5 text-[15px]" />
+        <PrimaryCta signedIn={signedIn} />
       </div>
     </section>
   );

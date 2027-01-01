@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { AnimatePresence, motion, Reorder, useDragControls, useReducedMotion } from "motion/react";
 import {
   Archive,
@@ -9,10 +9,8 @@ import {
   ArrowUpToLine,
   Blocks,
   Check,
-  ChevronDown,
   CornerDownLeft,
   GripVertical,
-  ListChecks,
   MoreHorizontal,
   Pause,
   Play,
@@ -23,7 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FloatUp } from "@/components/ui/metric";
-import { Card, CardAction, CardHeader, CardTitle, Well } from "@/components/ui/card";
+import { Well } from "@/components/ui/card";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,7 +34,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { formatClock, type DayPlan, type DialMode } from "@/lib/day-clock";
+import { formatClock, minuteOfDay, type DayPlan, type DialMode } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { duration, ease, spring } from "@/lib/motion";
 import { blockLadder, daysAgoLabel, formatShortDate, splitTitleTime } from "@/lib/tracker";
@@ -59,19 +57,17 @@ import { TimeCell } from "./TimeCell";
 import { useRowGlide } from "./useRowGlide";
 
 /**
- * Columns: when (or # / grip) · check · task · time · actions. With start times
- * the first column stays on phones too; without them it's the number, from `sm` up.
- * The actions column holds ⋯, or ▶ + ⋯ when tasks can be started from the list.
- * Every cell centres on the first 28px line (h-7) so the row reads as one line.
+ * Columns: when (the time, the number or the grip) · check · task · time · actions.
+ * The actions column holds ⋯, and ▶ before it from `sm` up. Every cell centres on
+ * the first 28px line (h-7) so the row reads as one line.
  */
-const GRID = "grid items-start gap-x-2 sm:gap-x-3";
-const GRID_NUMBERED = cn(GRID, "grid-cols-[1.25rem_minmax(0,1fr)_auto_1.75rem]");
-const GRID_ONE_ACTION = cn(GRID_NUMBERED, "sm:grid-cols-[1.5rem_1.25rem_minmax(0,1fr)_auto_1.75rem]");
-const GRID_TWO_ACTIONS = cn(GRID_NUMBERED, "sm:grid-cols-[1.5rem_1.25rem_minmax(0,1fr)_auto_3.625rem]");
-const GRID_TIMED = cn(
-  GRID,
-  "grid-cols-[2.5rem_1.25rem_minmax(0,1fr)_auto_1.75rem] sm:grid-cols-[3.9rem_1.25rem_minmax(0,1fr)_auto_3.625rem]"
-);
+const GRID =
+  "grid items-start gap-x-2 sm:gap-x-3 grid-cols-[2.5rem_1.25rem_minmax(0,1fr)_auto_1.75rem] sm:grid-cols-[3.9rem_1.25rem_minmax(0,1fr)_auto_3.625rem]";
+/** What sits under a title runs from it to the row's end. */
+const UNDER_TITLE = "col-start-3 -col-end-1";
+
+/** Finished tasks shown before "Show earlier". */
+const DONE_SHOWN = 5;
 
 /** Row actions show on hover/focus where there is hover, and always on touch. */
 const REVEAL_ON_HOVER = cn(
@@ -88,74 +84,67 @@ const ADD_PLUS =
 /** A row leaving its list folds up. */
 const ROW_EXIT = { opacity: 0, height: 0, transition: { duration: 0.26, ease: [0.4, 0, 0.2, 1] as const } };
 
+/** When a finished task last got time; 0 when none was logged with a time. */
+const lastLogAt = (task: TrackerTask) => Math.max(0, ...task.logs.map((l) => Date.parse(l.loggedAt)));
+
 /**
- * The day's tasks, in your order. Edit any cell in place, drag the number
- * (or Alt+↑/↓) to reorder, tick to finish: finished rows stay where they are,
- * just quieter.
+ * The whole day in one list, top to bottom: finished tasks as thin lines in the
+ * order they were worked on, the line for now, the task you're on, then the rest in
+ * your order. Edit any cell in place, drag the time (or Alt+↑/↓) to reorder, tick to
+ * finish: the row moves up among the finished ones.
  */
 export function TaskTable({
   tasks,
+  done,
+  current = null,
+  dayDate,
   readOnly,
   actions,
   autoFocusAdd,
-  title = "Tasks",
-  showAdd = true,
-  reorderable = true,
-  collapsible = false,
-  defaultCollapsed = false,
-  headerRight,
-  emptyText = "No tasks were planned this day.",
-  dayDate,
   onMakeCurrent,
-  current = null,
   onReleaseCurrent,
+  now,
+  clockKnown,
+  mode,
   fitMarker,
   schedule = null,
-  footer,
   logRoom = null,
-  bare = false,
+  emptyText = "No tasks were planned this day.",
 }: {
+  /** Open tasks, without the current one. */
   tasks: TrackerTask[];
+  done: TrackerTask[];
+  /** The task you're on: pinned above the open ones with a live dot and quick-add buttons. */
+  current?: TrackerTask | null;
+  /** The day shown; carried tasks count "added N days ago" from it. */
+  dayDate: string;
   readOnly?: boolean;
   actions: Pick<TrackerDayActions, "addTask" | "updateTask" | "deleteTask" | "reorderTasks" | "completeTask"> &
     Partial<Pick<TrackerDayActions, "moveToBacklog">>;
   /** Focus "Add a task" on mount (the sidebar's N shortcut). */
   autoFocusAdd?: boolean;
-  title?: string;
-  showAdd?: boolean;
-  reorderable?: boolean;
-  collapsible?: boolean;
-  defaultCollapsed?: boolean;
-  headerRight?: ReactNode;
-  emptyText?: string;
-  /** The day shown; carried tasks count "added N days ago" from it. */
-  dayDate?: string;
   onMakeCurrent?: (taskId: string) => void;
-  /** The task you're on: pinned above the list with a live dot and quick-add buttons. */
-  current?: TrackerTask | null;
   onReleaseCurrent?: () => void;
-  /** Up next on today: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
+  /** Today: the minute it is (null until the browser's clock is known). Other days: undefined, no line. */
+  now?: number | null;
+  /** False on the server, which doesn't know the time zone: no log times until then. */
+  clockKnown: boolean;
+  mode: DialMode;
+  /** Today with start times off: the first `count` tasks fit before the window ends; `label` goes on the line after them. */
   fitMarker?: { count: number; label: string } | null;
   /**
    * Today with start times on: when each task would start, and the window's end between them.
    * No plan until the browser's clock is known; the column is there already, so nothing moves.
    */
-  schedule?: { plan: DayPlan | null; mode: DialMode } | null;
-  /** Shown under the list, also while collapsed (the Done card holds Wrap up). */
-  footer?: ReactNode;
+  schedule?: { plan: DayPlan | null } | null;
   /** Minutes the day can still take (`dayLogRoom`), for the done panel; null = not known. */
   logRoom?: number | null;
-  /** Inside another card (the Today tabs): no card, no header, never collapsed. */
-  bare?: boolean;
+  emptyText?: string;
 }) {
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
-  const done = tasks.filter((t) => t.done).length;
-  const twoActions = !readOnly && !!onMakeCurrent;
+  const [allDone, setAllDone] = useState(false);
   const timed = schedule !== null;
-  const grid = timed ? GRID_TIMED : twoActions ? GRID_TWO_ACTIONS : GRID_ONE_ACTION;
 
   const move = (id: string, by: -1 | 1) => {
-    if (!reorderable) return;
     const i = tasks.findIndex((t) => t.id === id);
     const j = i + by;
     if (i < 0 || j < 0 || j >= tasks.length) return;
@@ -163,16 +152,6 @@ export function TaskTable({
     [ids[i], ids[j]] = [ids[j], ids[i]];
     actions.reorderTasks(ids);
   };
-
-  const rightContent =
-    headerRight !== undefined ? (
-      headerRight
-    ) : tasks.length > 0 ? (
-      <span className="text-xs text-muted-foreground">
-        <span className="tabular text-foreground">{done}</span>&nbsp;of&nbsp;
-        <span className="tabular">{tasks.length}</span>&nbsp;done
-      </span>
-    ) : null;
 
   // A hairline after the tasks that fit today (before the first row when none do).
   const fitLine = !timed && fitMarker && tasks.length > 0 && (
@@ -193,160 +172,150 @@ export function TaskTable({
   const windowEnd = plan?.windowEnd ?? null;
   const firstLate =
     windowEnd === null ? -1 : tasks.findIndex((t) => (planned.get(t.id)?.earliest ?? 0) >= windowEnd);
-  const endLine = schedule && windowEnd !== null && tasks.length > 0 && (
-    <div key="window-end" role="note" className={cn(grid, "items-center px-2 py-1.5 text-xs", firstLate < 0 ? "text-muted-foreground" : "text-warning")}>
-      <ClockText minute={windowEnd} mode={schedule.mode} className="text-right" />
+  // The task the window ends in the middle of, and what's left of it then.
+  const cutShort =
+    windowEnd === null
+      ? 0
+      : Math.max(0, ...(plan?.items ?? []).filter((i) => i.earliest < windowEnd).map((i) => i.earliest + i.minutes - windowEnd));
+  const endLine = windowEnd !== null && (tasks.length > 0 || current) && (
+    <div
+      key="window-end"
+      role="note"
+      className={cn(GRID, "items-center px-2 py-1.5 text-xs", firstLate < 0 && cutShort === 0 ? "text-muted-foreground" : "text-warning")}
+    >
+      <ClockText minute={windowEnd} mode={mode} className="text-right" />
       <span aria-hidden className="mx-auto size-2 rotate-45 rounded-[2px] bg-current" />
-      <span>Your window ends</span>
+      <span className="col-span-3">
+        Your window ends
+        {cutShort > 0 && <>, with <span className="tabular">{formatDuration(cutShort)}</span> of this one still to go</>}
+      </span>
     </div>
   );
   const startOf = (id: string) =>
-    schedule
+    timed
       ? {
           known: plan !== null,
           at: planned.get(id)?.at ?? null,
           minutes: planned.get(id)?.minutes ?? 0,
           late: windowEnd !== null && (planned.get(id)?.earliest ?? 0) >= windowEnd,
-          mode: schedule.mode,
         }
       : null;
 
-  const rows = (
-    <AnimatePresence initial={false}>
-      {fitMarker?.count === 0 && fitLine}
-      {tasks.flatMap((task, i) => [
-        i === firstLate ? endLine : null,
-        <TaskRow
-          key={task.id}
-          task={task}
-          index={i}
-          inFit={!timed && !!fitMarker && i < fitMarker.count}
-          start={startOf(task.id)}
-          tail={i < tasks.length - 1 || (windowEnd !== null && firstLate < 0)}
-          count={tasks.length}
-          grid={grid}
-          dayDate={dayDate}
-          readOnly={readOnly}
-          reorderable={reorderable}
-          logRoom={logRoom}
-          onUpdate={(patch) => actions.updateTask(task.id, patch)}
-          onComplete={(minutes) => actions.completeTask(task.id, minutes)}
-          onDelete={() => actions.deleteTask(task.id)}
-          onToBacklog={actions.moveToBacklog && !task.done ? () => actions.moveToBacklog?.(task.id) : undefined}
-          onMove={(by) => move(task.id, by)}
-          onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
-        />,
-        fitMarker && fitMarker.count > 0 && i === fitMarker.count - 1 ? fitLine : null,
-      ])}
-      {firstLate < 0 && endLine}
-    </AnimatePresence>
-  );
+  /** What every row gets, whichever part of the list it's in. */
+  const rowProps = (task: TrackerTask) => ({
+    task,
+    mode,
+    dayDate,
+    readOnly,
+    logRoom,
+    onUpdate: (patch: Partial<TrackerTask>) => actions.updateTask(task.id, patch),
+    onComplete: (minutes: number) => actions.completeTask(task.id, minutes),
+    onDelete: () => actions.deleteTask(task.id),
+    onToBacklog: actions.moveToBacklog && !task.done ? () => actions.moveToBacklog?.(task.id) : undefined,
+  });
 
-  // The task you're on sits above the list; a new key per task so switching folds one out and the next in.
-  const pinned = (
-    <AnimatePresence initial={false}>
-      {current && (
-        <TaskRow
-          key={`current-${current.id}`}
-          task={current}
-          index={0}
-          count={1}
-          grid={grid}
-          dayDate={dayDate}
-          readOnly={readOnly}
-          reorderable={false}
-          logRoom={logRoom}
-          start={startOf(current.id)}
-          tail={tasks.length > 0}
-          isCurrent
-          onRelease={onReleaseCurrent}
-          onUpdate={(patch) => actions.updateTask(current.id, patch)}
-          onComplete={(minutes) => actions.completeTask(current.id, minutes)}
-          onDelete={() => actions.deleteTask(current.id)}
-          onToBacklog={actions.moveToBacklog ? () => actions.moveToBacklog?.(current.id) : undefined}
-          onMove={() => {}}
-        />
-      )}
-    </AnimatePresence>
-  );
-  const isEmpty = tasks.length === 0 && !current;
-
-  const content = (
-        <>
-          <Well className="p-1.5">
-            {pinned}
-            {reorderable ? (
-              <Reorder.Group
-                as="div"
-                axis="y"
-                values={tasks}
-                onReorder={(next: TrackerTask[]) => actions.reorderTasks(next.map((t) => t.id))}
-                className="space-y-px"
-              >
-                {rows}
-              </Reorder.Group>
-            ) : (
-              <div className="space-y-px">{rows}</div>
-            )}
-
-            {!readOnly && showAdd && (
-              <AddTaskRow onAdd={actions.addTask} first={isEmpty} autoFocus={autoFocusAdd} />
-            )}
-            {(readOnly || !showAdd) && isEmpty && (
-              <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>
-            )}
-          </Well>
-
-          {!readOnly && reorderable && tasks.length > 1 && (
-            <p className="hidden px-3 text-[11px] text-subtle-foreground dark:text-muted-foreground/80 sm:block">
-              Click a title or time to edit it. Drag the {timed ? "start time" : "number"} or press <kbd>Alt</kbd>+
-              <kbd>↑</kbd>/<kbd>↓</kbd> to reorder.
-            </p>
-          )}
-        </>
-  );
-
-  if (bare) {
-    return (
-      <>
-        {content}
-        {footer}
-      </>
-    );
-  }
+  const finished = [...done].sort((a, b) => lastLogAt(a) - lastLogAt(b));
+  const earlier = finished.slice(0, -DONE_SHOWN);
+  const finishedShown = allDone ? finished : finished.slice(-DONE_SHOWN);
+  const earlierMinutes = earlier.reduce((s, t) => s + (t.actualMinutes ?? 0), 0);
+  const openCount = tasks.length + (current ? 1 : 0);
+  const isEmpty = openCount === 0 && done.length === 0;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <ListChecks />
-          {title}
-        </CardTitle>
-        {(rightContent || collapsible) && (
-          <CardAction>
-            {collapsible ? (
-              <button
-                type="button"
-                aria-expanded={!collapsed}
-                onClick={() => setCollapsed((c) => !c)}
-                className="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                {rightContent}
-                <ChevronDown
-                  className={cn("size-3.5 transition-transform", collapsed && "-rotate-90")}
-                  aria-hidden
-                />
-              </button>
-            ) : (
-              rightContent
-            )}
-          </CardAction>
-        )}
-      </CardHeader>
+    <Well className="p-1.5">
+      {earlier.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setAllDone((v) => !v)}
+          className="mb-0.5 w-full rounded-lg px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors outline-none hover:bg-surface-3/40 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+        >
+          {allDone
+            ? "Show fewer"
+            : `Show ${earlier.length} earlier${earlierMinutes > 0 ? `, ${formatDuration(earlierMinutes)}` : ""}`}
+        </button>
+      )}
+      <AnimatePresence initial={false}>
+        {finishedShown.map((task) => (
+          <TaskRow
+            key={`done-${task.id}`}
+            {...rowProps(task)}
+            index={0}
+            count={1}
+            reorderable={false}
+            start={null}
+            tail={false}
+            doneAt={clockKnown ? lastLogAt(task) : null}
+          />
+        ))}
+      </AnimatePresence>
 
-      {!collapsed && content}
-      {footer}
-    </Card>
+      {now !== undefined && !isEmpty && <NowLine minute={now} mode={mode} />}
+      {now === undefined && done.length > 0 && openCount > 0 && (
+        <p className="px-2 pt-3 pb-1 text-xs text-muted-foreground">Not done</p>
+      )}
+
+      {/* The task you're on sits above the list; a new key per task so switching folds one out and the next in. */}
+      <AnimatePresence initial={false}>
+        {current && (
+          <TaskRow
+            key={`current-${current.id}`}
+            {...rowProps(current)}
+            index={0}
+            count={1}
+            reorderable={false}
+            start={startOf(current.id)}
+            tail={timed && tasks.length > 0}
+            isCurrent
+            onRelease={onReleaseCurrent}
+          />
+        )}
+      </AnimatePresence>
+
+      <Reorder.Group
+        as="div"
+        axis="y"
+        values={tasks}
+        onReorder={(next: TrackerTask[]) => actions.reorderTasks(next.map((t) => t.id))}
+        className="space-y-px"
+      >
+        <AnimatePresence initial={false}>
+          {fitMarker?.count === 0 && fitLine}
+          {tasks.flatMap((task, i) => [
+            i === firstLate ? endLine : null,
+            <TaskRow
+              key={task.id}
+              {...rowProps(task)}
+              index={i}
+              count={tasks.length}
+              reorderable
+              inFit={!timed && !!fitMarker && i < fitMarker.count}
+              start={startOf(task.id)}
+              tail={timed && (i < tasks.length - 1 || (windowEnd !== null && firstLate < 0))}
+              onMove={(by) => move(task.id, by)}
+              onMakeCurrent={onMakeCurrent ? () => onMakeCurrent(task.id) : undefined}
+            />,
+            fitMarker && fitMarker.count > 0 && i === fitMarker.count - 1 ? fitLine : null,
+          ])}
+          {firstLate < 0 && endLine}
+        </AnimatePresence>
+      </Reorder.Group>
+
+      {!readOnly && <AddTaskRow onAdd={actions.addTask} first={isEmpty} autoFocus={autoFocusAdd} />}
+      {readOnly && isEmpty && <p className="px-3 py-6 text-center text-sm text-muted-foreground">{emptyText}</p>}
+    </Well>
+  );
+}
+
+/** Where the day is: done above it, the rest below. */
+function NowLine({ minute, mode }: { minute: number | null; mode: DialMode }) {
+  return (
+    <div role="note" className={cn("my-1.5 flex items-center gap-2.5 px-2 transition-opacity duration-300", minute === null && "opacity-0")}>
+      <span className="tabular rounded-full bg-foreground px-2 text-xs leading-5 font-semibold text-background">
+        <span className="sr-only">Now: </span>
+        {minute === null ? "0:00" : formatClock(minute, mode)}
+      </span>
+      <span aria-hidden className="h-0.5 flex-1 rounded-full bg-linear-to-r from-foreground to-transparent" />
+    </div>
   );
 }
 
@@ -355,9 +324,10 @@ function TaskRow({
   index,
   inFit = false,
   start,
+  doneAt = null,
   tail,
   count,
-  grid,
+  mode,
   dayDate,
   readOnly,
   reorderable,
@@ -376,21 +346,24 @@ function TaskRow({
   /** Part of the run that fits today: a faint bracket line on the left. */
   inFit?: boolean;
   /** Start times on: when it would start (null = depends on a task with no estimate) and the time still on it. */
-  start: { known: boolean; at: number | null; minutes: number; late: boolean; mode: DialMode } | null;
+  start: { known: boolean; at: number | null; minutes: number; late: boolean } | null;
+  /** Finished tasks: the moment time was last logged on it (ms; 0 or null = don't show one). */
+  doneAt?: number | null;
   /** Something follows it: the line between start times runs on to the next row. */
   tail: boolean;
   count: number;
-  grid: string;
-  dayDate?: string;
+  mode: DialMode;
+  dayDate: string;
   readOnly?: boolean;
   reorderable: boolean;
   logRoom: number | null;
   onUpdate: (patch: Partial<TrackerTask>) => void;
   onComplete: (minutes: number) => void;
   onDelete: () => void;
-  /** Open tasks in Up next: leave the day for the backlog. */
+  /** Open tasks: leave the day for the backlog. */
   onToBacklog?: () => void;
-  onMove: (by: -1 | 1) => void;
+  /** Reorderable rows only. */
+  onMove?: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
   /** The pinned "now" row: live dot, brand edge, quick-add strip, ⏸ instead of ▶. */
   isCurrent?: boolean;
@@ -399,22 +372,27 @@ function TaskRow({
   const controls = useDragControls();
   const [dragging, setDragging] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
-  // Tick and settle: the check draws and the title strikes through, then the row moves to Done.
-  const { settlingId, settle } = useSettle(onComplete);
+  // Starting, pausing, finishing or reopening a task: its new row glides in from where the old one was.
+  const rowRef = useRef<HTMLDivElement>(null);
+  const glide = useRowGlide(rowRef, task.id);
+  // Tick and settle: the check draws and the title strikes through, then the row moves up to the finished ones.
+  const { settlingId, settle } = useSettle((minutes) => {
+    glide();
+    onComplete(minutes);
+  });
   const settling = settlingId === task.id;
 
   // Ticking an open task opens the done panel (unless there's nothing left to log); unticking is direct.
   const toggleDone = () => {
     if (settling) return;
-    if (task.done) onUpdate({ done: false });
-    else if (doneSuggestion(task) === 0) settle(task.id, 0);
+    if (task.done) {
+      glide();
+      onUpdate({ done: false });
+    } else if (doneSuggestion(task) === 0) settle(task.id, 0);
     else setPanelOpen((o) => !o);
   };
   const lit = useIsTaskFocused(task.id);
 
-  // Starting or pausing a task: the new row glides in from where the old one was.
-  const rowRef = useRef<HTMLDivElement>(null);
-  const glide = useRowGlide(rowRef, task.id);
   const makeCurrent = onMakeCurrent && (() => {
     glide();
     onMakeCurrent();
@@ -426,9 +404,6 @@ function TaskRow({
 
   const showBlocks = !!task.blockSize && !task.done && !settling;
   const linesUnder = (showBlocks ? 1 : 0) + (isCurrent && !task.done ? 1 : 0);
-  /** Blocks and the current row's strip run under the title to the row's end. */
-  const underTitle = start ? "col-start-3 -col-end-1" : "col-start-2 -col-end-1 sm:col-start-3";
-
   // Blocks follow the estimate; with none yet, one full ladder becomes the estimate.
   // Another preset is another ladder, so the ticked blocks start over (the logged time stays) and a carried
   // task's earlier blocks go: the new ladder is for what's left.
@@ -447,7 +422,7 @@ function TaskRow({
     if (readOnly || !reorderable || !e.altKey) return;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       e.preventDefault();
-      onMove(e.key === "ArrowUp" ? -1 : 1);
+      onMove?.(e.key === "ArrowUp" ? -1 : 1);
       // Keep focus on the same field after the row moves.
       const el = e.target as HTMLElement;
       requestAnimationFrame(() => el.focus());
@@ -468,7 +443,8 @@ function TaskRow({
   );
 
   const rowClassName = cn(
-    "group relative rounded-lg px-2 py-1.5 transition-[background-color,box-shadow] duration-150",
+    "group relative rounded-lg px-2 transition-[background-color,box-shadow] duration-150",
+    task.done ? "py-px" : "py-1.5",
     "hover:bg-card/70 focus-within:bg-card/70 dark:hover:bg-surface-3/40 dark:focus-within:bg-surface-3/40",
     lit && !isCurrent && "bg-card/70 dark:bg-surface-3/40",
     isCurrent && "mb-1 bg-brand-soft hover:bg-brand-soft focus-within:bg-brand-soft dark:hover:bg-brand-soft dark:focus-within:bg-brand-soft",
@@ -477,11 +453,11 @@ function TaskRow({
 
   const rowContent = (
     <div
-      className={cn(grid, "gap-y-1")}
+      className={cn(GRID, "gap-y-1")}
       // Longer tasks stand a little taller, so the list reads like the day.
       style={start && !isCurrent ? { minHeight: 28 + Math.min(start.minutes, 150) * 0.25 } : undefined}
     >
-      {/* Number; becomes the drag handle on hover. */}
+      {/* Start time or number; becomes the drag handle on hover. */}
       {reorderable ? (
         <button
           type="button"
@@ -494,9 +470,8 @@ function TaskRow({
           }}
           aria-label={`Drag to reorder ${task.title}`}
           className={cn(
-            "relative h-7 shrink-0 items-center rounded-md outline-none",
-            start ? "flex w-full justify-end" : "hidden w-6 justify-center text-subtle-foreground sm:flex",
-            "group/grip",
+            "group/grip relative flex h-7 w-full shrink-0 items-center justify-end rounded-md outline-none",
+            !start && "text-subtle-foreground",
             !readOnly && "cursor-grab touch-none hover:bg-surface-3 active:cursor-grabbing"
           )}
         >
@@ -504,17 +479,17 @@ function TaskRow({
             className={cn(
               "tabular text-xs transition-opacity",
               // The start time stays readable until you're on it; a plain number gives way sooner.
-              !readOnly && (start ? "group-hover/grip:opacity-0" : "group-hover:opacity-0"),
-              task.done && "opacity-60"
+              !readOnly && (start ? "group-hover/grip:opacity-0" : "group-hover:opacity-0")
             )}
           >
-            {start ? <StartTime start={start} /> : index + 1}
+            {start ? <StartTime start={start} mode={mode} /> : index + 1}
           </span>
           {!readOnly && (
             <GripVertical
               className={cn(
                 "absolute size-3.5 opacity-0 transition-opacity",
-                start ? "right-1.5 group-hover/grip:opacity-100" : "group-hover:opacity-100"
+                "right-1.5",
+                start ? "group-hover/grip:opacity-100" : "group-hover:opacity-100"
               )}
             />
           )}
@@ -522,29 +497,23 @@ function TaskRow({
       ) : isCurrent ? (
         <span
           title="In progress"
-          className={cn("h-7 items-center", start ? "flex justify-end gap-2" : "hidden w-6 justify-center sm:flex")}
+          className="flex h-7 items-center justify-end gap-1.5 sm:gap-2"
         >
           <LiveDot />
-          {start && <span className="tabular text-xs font-medium text-brand">now</span>}
+          <span className="tabular text-xs font-medium text-brand">now</span>
         </span>
       ) : (
-        <span
-          aria-hidden
-          className={cn(
-            "tabular hidden h-7 w-6 shrink-0 items-center justify-center text-xs text-subtle-foreground sm:flex",
-            task.done && "opacity-60"
-          )}
-        >
-          {index + 1}
+        <span className="tabular flex h-7 items-center justify-end text-xs text-subtle-foreground dark:text-muted-foreground/80">
+          <DoneTime at={doneAt} dayDate={dayDate} mode={mode} />
         </span>
       )}
 
         <span
           className="relative flex justify-center self-stretch"
           // Down past the blocks and the current row's strip, so the line reaches the next task.
-          style={start && linesUnder > 0 ? { gridRow: `1 / span ${linesUnder + 1}`, gridColumn: 2 } : undefined}
+          style={tail && linesUnder > 0 ? { gridRow: `1 / span ${linesUnder + 1}`, gridColumn: 2 } : undefined}
         >
-          {start && tail && (
+          {tail && (
             <span
               aria-hidden
               className={cn(
@@ -563,17 +532,8 @@ function TaskRow({
         </span>
 
         {/* Title (wraps when long), then a quiet line with the skill and how old it is. */}
-        <motion.div
-          className="min-w-0"
-          animate={{ opacity: task.done ? 0.6 : 1 }}
-          transition={{ duration: duration.slow, ease: ease.out }}
-        >
+        <div className="min-w-0">
           <div className="flex min-h-7 min-w-0 items-start gap-1.5 py-[3px]">
-            {isCurrent && !start && (
-              <span className="flex h-[21px] items-center sm:hidden">
-                <LiveDot />
-              </span>
-            )}
             <span className="relative min-w-0 flex-1">
               <InlineText
                 value={task.title}
@@ -584,24 +544,27 @@ function TaskRow({
                 maxLength={MAX_TRACKER_TITLE_LENGTH}
                 aria-label="Task"
                 className={cn(
-                  "text-sm leading-[19px] font-medium text-foreground transition-colors duration-300",
+                  "leading-[19px] text-foreground transition-colors duration-300",
+                  task.done ? "text-[13px] line-through decoration-border-strong" : "text-sm font-medium",
                   (task.done || settling) && "text-muted-foreground"
                 )}
               />
               {settling && <StrikeLine />}
             </span>
-            {!task.skillId && (
+            {(task.done || !task.skillId) && (
               <SkillChip
                 value={task}
                 onChange={onUpdate}
                 readOnly={readOnly}
                 showEmpty={!task.done}
                 title={task.title}
+                // A finished task keeps to one line, its skill at the end of it.
+                className={task.done ? "bg-transparent px-0 max-sm:hidden" : undefined}
                 emptyClassName={cn(REVEAL_ON_HOVER, "mt-px hidden sm:inline-flex")}
               />
             )}
           </div>
-          {(task.skillId || task.carriedFrom) && (
+          {!task.done && (task.skillId || task.carriedFrom) && (
             <div className="flex flex-wrap items-center gap-x-3 pb-0.5 text-xs text-muted-foreground">
               {task.skillId && (
                 <SkillChip
@@ -614,14 +577,14 @@ function TaskRow({
               )}
               {task.carriedFrom && (
                 <span title={`Carried over · first planned ${formatShortDate(task.carriedFrom)}`}>
-                  from {dayDate ? daysAgoLabel(task.carriedFrom, dayDate) : formatShortDate(task.carriedFrom)}
+                  from {daysAgoLabel(task.carriedFrom, dayDate)}
                 </span>
               )}
             </div>
           )}
-        </motion.div>
+        </div>
 
-        <div className={cn(task.done && "opacity-70")}>
+        <div className={cn(task.done && "opacity-80")}>
           <TimeCell task={task} readOnly={readOnly} onUpdate={onUpdate} />
         </div>
 
@@ -633,7 +596,7 @@ function TaskRow({
                 size="icon-xs"
                 variant="ghost"
                 aria-label={`Stop working on ${task.title}`}
-                title="Back to Up next"
+                title="Stop: back to the list"
                 onClick={release}
                 // Phones: in the ⋯ menu, so the title keeps its room.
                 className="text-brand hover:text-brand max-sm:hidden"
@@ -673,7 +636,7 @@ function TaskRow({
         )}
 
         {showBlocks && (
-          <div className={cn(underTitle, "pb-1")}>
+          <div className={cn(UNDER_TITLE, "pb-1")}>
             <BlockChips
               task={task}
               readOnly={readOnly}
@@ -686,7 +649,7 @@ function TaskRow({
           </div>
         )}
         {isCurrent && !task.done && (
-          <NowStrip task={task} readOnly={readOnly} logRoom={logRoom} onUpdate={onUpdate} className={underTitle} />
+          <NowStrip task={task} readOnly={readOnly} logRoom={logRoom} onUpdate={onUpdate} className={UNDER_TITLE} />
         )}
     </div>
   );
@@ -694,7 +657,7 @@ function TaskRow({
   // While the done panel is open the row slides a little left and dims under it.
   const rowBody = (
     <>
-      {/* A task that just landed in Done gets a short green wash (rows there on first render don't). */}
+      {/* A task that was just finished gets a short green wash (rows there on first render don't). */}
       {task.done && (
         <motion.span
           aria-hidden
@@ -781,7 +744,7 @@ function ClockText({ minute, mode, className }: { minute: number; mode: DialMode
 }
 
 /** When a task would start; "later" once a task before it has no estimate. */
-function StartTime({ start }: { start: { known: boolean; at: number | null; late: boolean; mode: DialMode } }) {
+function StartTime({ start, mode }: { start: { known: boolean; at: number | null; late: boolean }; mode: DialMode }) {
   const tone = start.late ? "text-warning" : "text-muted-foreground";
   if (!start.known) return null;
   if (start.at === null) {
@@ -791,7 +754,14 @@ function StartTime({ start }: { start: { known: boolean; at: number | null; late
       </span>
     );
   }
-  return <ClockText minute={start.at} mode={start.mode} className={tone} />;
+  return <ClockText minute={start.at} mode={mode} className={tone} />;
+}
+
+/** When a finished task last got time; nothing when that was on another day (a past day edited later). */
+function DoneTime({ at, dayDate, mode }: { at: number | null; dayDate: string; mode: DialMode }) {
+  if (!at) return null;
+  const minute = minuteOfDay(new Date(at).toISOString(), dayDate);
+  return minute >= 0 && minute < 1440 ? <ClockText minute={minute} mode={mode} /> : null;
 }
 
 /** "In progress": a brand dot with a slow ring that breathes out (still with reduced motion). */
@@ -965,7 +935,7 @@ function RowMenu({
   canUp: boolean;
   canDown: boolean;
   onToggle: () => void;
-  onMove: (by: -1 | 1) => void;
+  onMove?: (by: -1 | 1) => void;
   onMakeCurrent?: () => void;
   onRelease?: () => void;
   onToBacklog?: () => void;
@@ -1002,17 +972,17 @@ function RowMenu({
         {onRelease && (
           <DropdownMenuItem onSelect={onRelease}>
             <Pause />
-            Back to Up next
+            Back to the list
           </DropdownMenuItem>
         )}
         {reorderable && (
           <>
-            <DropdownMenuItem disabled={!canUp} onSelect={() => onMove(-1)}>
+            <DropdownMenuItem disabled={!canUp} onSelect={() => onMove?.(-1)}>
               <ArrowUp />
               Move up
               <DropdownMenuShortcut>Alt ↑</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canDown} onSelect={() => onMove(1)}>
+            <DropdownMenuItem disabled={!canDown} onSelect={() => onMove?.(1)}>
               <ArrowDown />
               Move down
               <DropdownMenuShortcut>Alt ↓</DropdownMenuShortcut>

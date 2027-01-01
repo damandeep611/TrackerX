@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useInView, useReducedMotion, useScroll } from "motion/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
 import { Check, Pin, Plus } from "lucide-react";
 import { DonePanel, DrawnCheck, StrikeLine } from "@/components/dashboard/tracker/DonePanel";
 import { Button } from "@/components/ui/button";
@@ -13,119 +13,79 @@ import { splitTitleTime } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
 import type { TrackerTask } from "@/types/tracker";
 
+const STEPS = [
+  {
+    when: "7:40 am",
+    title: "Write the list.",
+    body: "Type what you mean to do and how long you think it takes. The time goes at the end of the line; that's the whole form.",
+    Demo: PlanDemo,
+  },
+  {
+    when: "10:45 am",
+    title: "Tick it off, say what it took.",
+    body: "When you finish, write the real time, not the planned one. It takes a second, and it's how the numbers stay honest.",
+    Demo: TickDemo,
+  },
+  {
+    when: "2:00 pm",
+    title: "Keep going in blocks.",
+    body: "A long task breaks into blocks that get shorter as you tire. Tap one when it's done.",
+    Demo: BlocksDemo,
+  },
+  {
+    when: "6:15 pm",
+    title: "Close the day.",
+    body: "What's left moves to tomorrow if you want it to. The rest is written down, and you can stop thinking about it.",
+    Demo: CloseDemo,
+  },
+];
+
 /**
- * "A day with clockeden": four moments of a Monday, each with a small working
- * piece of the Today page. Sample data only; nothing is saved.
+ * Four moments of a Monday. On a wide screen they scroll past on the left while one small
+ * working piece of Today stays put on the right and changes with them; on a narrow one each
+ * moment carries its own piece. Sample data only, nothing is saved.
  */
-export function DayTimeline() {
-  const listRef = useRef<HTMLOListElement>(null);
-  // The rail fills as the reader moves down the day.
-  const { scrollYProgress } = useScroll({ target: listRef, offset: ["start 70%", "end 70%"] });
+export function DaySteps() {
+  const [on, setOn] = useState(0);
+  const { Demo } = STEPS[on];
 
   return (
-    <ol ref={listRef} className="relative">
-      <div aria-hidden className="absolute top-2 bottom-0 left-0 w-px bg-border sm:left-[124px]" />
-      <motion.div
-        aria-hidden
-        style={{ scaleY: scrollYProgress }}
-        className="absolute top-2 bottom-0 left-0 w-px origin-top bg-brand/70 sm:left-[124px]"
-      />
-      <Stage
-        when="7:40 am"
-        title="Write a short list."
-        body={
-          <>
-            Put the time at the end of a task and it becomes the estimate. Whatever you didn&apos;t finish yesterday is
-        waiting at the top, with how long it&apos;s been carried.
-          </>
-        }
-        demo={<PlanDemo />}
-      />
-      <Stage
-        when="10:45 am"
-        title="Tick it off, say what it took."
-        body={
-          <>
-            No timer running in the corner. When a task is done, tick it: clockeden offers the time left on your
-        estimate, or takes the real number. Try it on the row below.
-          </>
-        }
-        demo={<TickDemo />}
-      />
-      <Stage
-        when="2:00 pm"
-        title="Big work, in blocks."
-        body={
-          <>
-            Break a long task into 50-minute blocks. Each block you finish gets a check, and the dial shows the day
-        filling in. Log the last one.
-          </>
-        }
-        demo={<BlocksDemo />}
-      />
-      <Stage
-        when="6:15 pm"
-        title="Close the day."
-        last
-        body={
-          <>
-            See what you logged against what you planned. Tick what still matters and it moves to tomorrow. The rest of
-        the evening is yours.
-          </>
-        }
-        demo={<CloseDemo />}
-      />
-    </ol>
-  );
-}
+    <div className="grid lg:grid-cols-2 lg:gap-[72px]">
+      <ol>
+        {STEPS.map((s, i) => (
+          <motion.li
+            key={s.title}
+            // A moment is on while it crosses the middle of the screen.
+            viewport={{ margin: "-50% 0px -50% 0px" }}
+            onViewportEnter={() => setOn(i)}
+            className={cn("grid content-center transition-opacity duration-500 max-lg:pb-20 lg:min-h-[72vh]", on !== i && "lg:opacity-35")}
+          >
+            <p className="tabular text-sm text-brand">{s.when}</p>
+            <h2 className="mt-2 font-serif text-[30px] leading-[1.12] tracking-[-0.02em] text-balance text-foreground sm:text-[40px]">{s.title}</h2>
+            <p className="mt-3 max-w-[44ch] text-muted-foreground">{s.body}</p>
+            <div className="mt-6 lg:hidden">
+              <s.Demo />
+            </div>
+          </motion.li>
+        ))}
+      </ol>
 
-function Stage({
-  when,
-  title,
-  last = false,
-  body,
-  demo,
-}: {
-  when: string;
-  title: string;
-  last?: boolean;
-  body: React.ReactNode;
-  demo: React.ReactNode;
-}) {
-  const ref = useRef<HTMLLIElement>(null);
-  // The stage's dot lights up once the reader reaches it.
-  const reached = useInView(ref, { once: true, margin: "0px 0px -35% 0px" });
-
-  return (
-    <li ref={ref} className={cn("grid sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-x-7", !last && "pb-20 lg:pb-24")}>
-      <p
-        className={cn(
-          "tabular mt-1.5 hidden text-right text-sm transition-colors duration-500 sm:block",
-          reached ? "text-foreground" : "text-subtle-foreground"
-        )}
-      >
-        {when}
-      </p>
-      <div className="relative grid gap-6 pl-8 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] lg:gap-12">
-        <span
-          aria-hidden
-          className={cn(
-            "absolute top-2.5 -left-[5px] size-[11px] rounded-full border-[1.5px] transition-[background-color,border-color,box-shadow] duration-500",
-            reached
-              ? "border-brand bg-brand shadow-[0_0_0_4px_var(--brand-soft)]"
-              : "border-border-strong bg-background"
-          )}
-        />
-        <div>
-          <p className="tabular mb-2 text-sm text-muted-foreground sm:hidden">{when}</p>
-          <h2 className="font-serif text-[28px] leading-[1.12] tracking-[-0.015em] text-foreground sm:text-[32px]">
-            {title}
-          </h2>
-          <p className="mt-3 max-w-[460px] text-muted-foreground">{body}</p>
+      <div className="max-lg:hidden">
+        <div className="sticky top-[14vh] grid h-[72vh] content-center">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={on}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8, transition: { duration: 0.14 } }}
+              transition={{ duration: 0.35, ease: ease.out }}
+            >
+              <Demo />
+            </motion.div>
+          </AnimatePresence>
         </div>
-        <div className="lg:pt-1">{demo}</div>
       </div>
-    </li>
+    </div>
   );
 }
 
@@ -146,6 +106,7 @@ function PlanDemo() {
   const [added, setAdded] = useState<{ id: number; title: string; minutes: number | null }[]>([]);
   const touched = useRef(false);
   const nextId = useRef(1);
+  const field = useId();
 
   // Types the example once the card is in view, unless the reader got there first.
   useEffect(() => {
@@ -226,11 +187,11 @@ function PlanDemo() {
         >
           <Plus className="size-4" />
         </motion.span>
-        <label htmlFor="landing-add" className="sr-only">
+        <label htmlFor={field} className="sr-only">
           Add a task
         </label>
         <input
-          id="landing-add"
+          id={field}
           value={text}
           onChange={(e) => {
             touched.current = true;

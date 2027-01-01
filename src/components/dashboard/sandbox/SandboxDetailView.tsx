@@ -1,8 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { AlertCircle, Box, ChevronLeft, MoreHorizontal, Palette, Trash2 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Button } from "@/components/ui/button";
@@ -13,30 +12,30 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageShell } from "@/components/ui/page";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { useSandboxLogs, useSandboxOverview, useSetSandboxIcon } from "@/hooks/useSandbox";
 import { IconBadge } from "@/components/ui/icon-badge";
+import { RollingText } from "@/components/ui/metric";
+import { PageShell } from "@/components/ui/page";
+import { useSandboxColor, useSandboxLogs, useSandboxOverview, useSetSandboxIcon } from "@/hooks/useSandbox";
+import { formatDuration } from "@/lib/duration";
+import { recentPace } from "@/lib/forecast";
+import { daysBetween, formatHours } from "@/lib/insights";
 import { isItemIconKey } from "@/lib/item-icons";
-import { localDateKey } from "@/lib/duration";
-import { stretchMarkers } from "@/lib/milestones";
-import type { SandboxOverview } from "@/types/sandbox";
+import { currentStretch, dateAtPace, sandboxStretches, sessionLayers, stretchGoal } from "@/lib/sandbox-stack";
+import type { SandboxLog, SandboxOverview } from "@/types/sandbox";
 import { AppearanceDialog } from "../IconPicker";
-import { MonthHoursCard } from "./MonthHoursCard";
+import { useSessions } from "./QuickLog";
 import { DeleteSandboxDialog } from "./SandboxDialogs";
-import { SandboxProgressCard } from "./SandboxProgressCard";
-import { DaySessions, SessionHistory } from "./SessionList";
-
-type SandboxTab = "overview" | "history";
+import { SandboxSkeleton } from "./SandboxSkeletons";
+import { SessionForm, useSessionDraft } from "./SessionForm";
+import { SessionLayers } from "./SessionLayers";
 
 /**
- * /dashboard/sandbox/[id]. Overview tab: progress with the log line, then the month calendar beside the picked day's sessions.
- * History tab (`?tab=history`): every session by month.
+ * /dashboard/sandbox/[id]: on the left how long the stretch still takes and one field to
+ * log a session, on the right every session as a layer of the stretch it belongs to.
  */
 export default function SandboxDetailView({ sandboxId }: { sandboxId: string }) {
   const overview = useSandboxOverview(sandboxId);
+  const logs = useSandboxLogs(sandboxId);
 
   if (overview.data === null) {
     return (
@@ -54,148 +53,132 @@ export default function SandboxDetailView({ sandboxId }: { sandboxId: string }) 
       </PageShell>
     );
   }
-  if (!overview.data) {
-    return (
-      <PageShell>
-        {overview.isError ? (
-          <LoadError what="this sandbox" onRetry={() => overview.refetch()} />
-        ) : (
-          <Skeleton className="h-96 rounded-2xl" />
-        )}
-      </PageShell>
-    );
-  }
-  return <Loaded overview={overview.data} />;
+  if (overview.data && logs.data) return <Loaded overview={overview.data} logs={logs.data} />;
+  if (!overview.isError && !logs.isError) return <SandboxSkeleton />;
+  return (
+    <PageShell>
+      <EmptyState
+        compact
+        icon={<AlertCircle />}
+        title="Couldn't load this sandbox"
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (overview.isError) overview.refetch();
+              if (logs.isError) logs.refetch();
+            }}
+          >
+            Try again
+          </Button>
+        }
+      />
+    </PageShell>
+  );
 }
 
-function Loaded({ overview }: { overview: SandboxOverview }) {
+function Loaded({ overview, logs }: { overview: SandboxOverview; logs: SandboxLog[] }) {
   const { sandbox, insights, milestones } = overview;
-  const logsQuery = useSandboxLogs(sandbox.id);
-  const logs = logsQuery.data ?? [];
+  const { today, totalMinutes: total } = insights;
+  const color = useSandboxColor(sandbox.id);
+  const { submit, remove } = useSessions(sandbox.id, sandbox.name);
+  const draft = useSessionDraft(logs.find((l) => l.title)?.title ?? null);
+  const input = useRef<HTMLInputElement>(null);
 
-  const durationRef = useRef<HTMLInputElement>(null);
-  // The calendar's picked day; until one is picked, the latest day with a session.
-  const [picked, setPicked] = useState<string | null>(null);
-  const selectedDay = logs.some((l) => l.date === picked) ? picked : (logs[0]?.date ?? null);
-  const [month, setMonth] = useState(insights.today.slice(0, 7));
-  const [justLogged, setJustLogged] = useState(false);
-  const washTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stretches = sandboxStretches(sandbox.targetHours, total, milestones);
+  const current = currentStretch(stretches, total);
+  const now = stretches[current];
+  // Until one is picked: where the next session lands, or the last stretch of a sandbox that just reached its target.
+  const [picked, setPicked] = useState<number | null>(null);
+  const start = now.beyond && total === now.from && total > 0 ? current - 1 : current;
+  const shown = Math.min(picked ?? start, stretches.length - 1);
 
-  // The new session shows everywhere: today on the calendar, first in the list.
-  const onLogged = () => {
-    const today = localDateKey();
-    setPicked(today);
-    setMonth(today.slice(0, 7));
-    setJustLogged(true);
-    clearTimeout(washTimer.current);
-    washTimer.current = setTimeout(() => setJustLogged(false), 1900);
-  };
+  const byDay = new Map<string, number>();
+  for (const l of logs) byDay.set(l.date, (byDay.get(l.date) ?? 0) + l.minutes);
+  const when = dateAtPace(now.to - total, recentPace(byDay, today).weeklyMinutes, today);
+  const week = logs.reduce((sum, l) => (daysBetween(l.date, today) < 7 ? sum + l.minutes : sum), 0);
 
-  // The tab lives in the URL (?tab=history), changed through replaceState like the tracker.
-  const tab: SandboxTab = useSearchParams().get("tab") === "history" ? "history" : "overview";
-  const setTab = (next: SandboxTab) => {
-    window.history.replaceState(null, "", next === "history" ? "?tab=history" : window.location.pathname);
-    // The dashboard scrolls inside <main>, not the window.
-    document.querySelector("main")?.scrollTo({ top: 0 });
-  };
-
-  // L jumps to the custom-duration field (unless you're typing somewhere), from either tab.
+  // L jumps to the field, unless you're typing somewhere.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key.toLowerCase() !== "l" || e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]")) return;
       e.preventDefault();
-      if (!durationRef.current) {
-        window.history.replaceState(null, "", window.location.pathname);
-        requestAnimationFrame(() => durationRef.current?.focus());
-      } else durationRef.current.focus();
+      input.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const markers = stretchMarkers(sandbox.targetHours, insights.totalMinutes, milestones);
-
-  const sessions = (list: ReactNode) =>
-    logsQuery.isError ? (
-      <LoadError what="sessions" onRetry={() => logsQuery.refetch()} />
-    ) : logsQuery.isPending ? (
-      <Skeleton className="h-60 rounded-2xl" />
-    ) : (
-      list
-    );
+  const log = () => {
+    submit(draft.length, draft.title);
+    draft.clear();
+    setPicked(null);
+  };
 
   return (
-    <TooltipProvider>
-      <PageShell className="lg:py-6">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as SandboxTab)} className="gap-4">
-          <header className="flex items-center gap-2 sm:gap-3">
+    <div className="@container h-full" style={{ "--c": color } as CSSProperties}>
+      <div className="grid @4xl:h-full @4xl:min-h-[38rem] @4xl:grid-cols-[minmax(22rem,26.5rem)_minmax(0,1fr)] @4xl:grid-rows-[minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col justify-between gap-8 border-border p-4 sm:px-7 sm:pt-5 sm:pb-6 @4xl:border-r">
+          <header className="flex items-center gap-2.5">
             <Button variant="ghost" size="icon-sm" className="-ml-1.5 shrink-0" asChild>
               <Link href="/dashboard/sandbox" aria-label="Back to sandboxes">
                 <ChevronLeft />
               </Link>
             </Button>
-            <IconBadge icon={sandbox.icon} hints={[sandbox.name]} className="max-sm:hidden" />
-            <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-[22px]" title={sandbox.name}>
+            <IconBadge icon={sandbox.icon} hints={[sandbox.name]} color={color} size="sm" />
+            <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-foreground" title={sandbox.name}>
               {sandbox.name}
             </h1>
-            <TabsList aria-label="Sandbox views">
-              <TabsTrigger value="overview">Overview</TabsTrigger>
-              <TabsTrigger value="history">
-                History
-                {logs.length > 0 && (
-                  <span className="tabular font-normal text-muted-foreground max-sm:hidden">{logs.length}</span>
-                )}
-              </TabsTrigger>
-            </TabsList>
             <SandboxMenu sandbox={sandbox} />
           </header>
 
-          <TabsContent value="overview" className="grid gap-4">
-            {logsQuery.isPending ? (
-              <Skeleton className="h-72 rounded-2xl" />
-            ) : (
-              <SandboxProgressCard
-                sandbox={sandbox}
-                insights={insights}
-                markers={markers}
-                logs={logs}
-                durationRef={durationRef}
-                onLogged={onLogged}
-              />
-            )}
-
-            <div className="grid items-start gap-4 lg:grid-cols-2">
-              <MonthHoursCard
-                logs={logs}
-                today={insights.today}
-                createdAt={sandbox.createdAt}
-                markers={markers}
-                selected={selectedDay}
-                onSelect={setPicked}
-                month={month}
-                onMonth={setMonth}
-              />
-              {sessions(
-                <DaySessions
-                  sandboxId={sandbox.id}
-                  logs={logs}
-                  date={selectedDay}
-                  today={insights.today}
-                  onSeeAll={() => setTab("history")}
-                  justLogged={justLogged}
-                />
+          <div>
+            <p className="text-[clamp(2.75rem,4.4vw,3.75rem)] leading-[1.1] text-foreground">
+              <RollingText value={now.beyond ? formatHours(total) : formatDuration(now.to - total)} className="tabular tracking-[-0.06em]!" />
+            </p>
+            <p className="mt-1 text-base text-muted-foreground">
+              {now.beyond ? (
+                "in all. Target reached."
+              ) : (
+                <>
+                  to {stretchGoal(now, sandbox.targetHours)}
+                  {when && `, around ${when}`}
+                </>
               )}
+            </p>
+            <div className="mt-8">
+              <SessionForm logs={logs} draft={draft} inputRef={input} onLog={log} />
             </div>
-          </TabsContent>
+          </div>
 
-          <TabsContent value="history">
-            {sessions(<SessionHistory sandboxId={sandbox.id} logs={logs} today={insights.today} />)}
-          </TabsContent>
-        </Tabs>
-      </PageShell>
-    </TooltipProvider>
+          <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
+            <span>
+              <RollingText value={formatHours(total)} className="tabular text-foreground" /> of {sandbox.targetHours.toLocaleString("en-US")}h
+            </span>
+            <span>
+              <RollingText value={week > 0 ? formatDuration(week) : "Nothing"} className="tabular text-foreground" /> in 7 days
+            </span>
+          </p>
+        </div>
+
+        <div className="grid min-h-0 @max-4xl:h-[38rem] @max-4xl:border-t @max-4xl:border-border">
+          <SessionLayers
+            sandboxId={sandbox.id}
+            stretches={stretches}
+            current={current}
+            shown={shown}
+            onShow={(i) => setPicked(i === current ? null : i)}
+            {...sessionLayers(logs, total)}
+            total={total}
+            today={today}
+            draft={draft}
+            onRemove={remove}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -207,7 +190,7 @@ function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string; icon: s
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" aria-label="Sandbox options">
+          <Button variant="ghost" size="icon-sm" aria-label="Sandbox options">
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
@@ -244,20 +227,5 @@ function SandboxMenu({ sandbox }: { sandbox: { id: string; name: string; icon: s
         redirectTo="/dashboard/sandbox"
       />
     </>
-  );
-}
-
-function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
-  return (
-    <EmptyState
-      compact
-      icon={<AlertCircle />}
-      title={`Couldn't load ${what}`}
-      action={
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          Try again
-        </Button>
-      }
-    />
   );
 }

@@ -4,14 +4,10 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMotionValueEvent, useScroll } from "motion/react";
 import { Brand } from "@/components/brand";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const links = [
-  { href: "#day", label: "A day" },
-  { href: "#inside", label: "What's inside" },
-  { href: "#faq", label: "Questions" },
-];
+const link =
+  "rounded-md px-3 py-1.5 text-[15px] outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring";
 
 export function LandingNav({ signedIn }: { signedIn: boolean }) {
   // A hairline appears under the bar once the page has scrolled.
@@ -31,21 +27,12 @@ export function LandingNav({ signedIn }: { signedIn: boolean }) {
           <Brand />
         </Link>
         <div className="flex items-center gap-1">
-          <ul className="mr-2 hidden items-center gap-1 md:flex">
-            {links.map((l) => (
-              <li key={l.href}>
-                <a
-                  href={l.href}
-                  className="rounded-md px-3 py-1.5 text-[15px] text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-                >
-                  {l.label}
-                </a>
-              </li>
-            ))}
-          </ul>
-          <Button asChild size="sm" variant={signedIn ? "default" : "outline"} className="rounded-full px-4">
-            <Link href={signedIn ? "/dashboard" : "/sign-in"}>{signedIn ? "Open dashboard" : "Sign in"}</Link>
-          </Button>
+          <a href="#faq" className={cn(link, "text-muted-foreground max-sm:hidden")}>
+            Questions
+          </a>
+          <Link href={signedIn ? "/dashboard" : "/sign-in"} className={cn(link, "-mr-3 text-foreground")}>
+            {signedIn ? "Open dashboard" : "Sign in"}
+          </Link>
         </div>
       </nav>
     </header>

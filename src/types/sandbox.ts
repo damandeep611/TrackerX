@@ -2,7 +2,7 @@ import type { SkillInsights } from "@/lib/insights";
 
 /** Shared shapes passed between the sandbox Server Actions and client components. */
 
-/** A sandbox on the list page, with its logged time and recent activity. */
+/** A sandbox on the list page, with its logged time. */
 export interface SandboxSummary {
   id: string;
   name: string;
@@ -11,10 +11,6 @@ export interface SandboxSummary {
   icon: string | null;
   createdAt: string; // ISO
   totalMinutes: number;
-  /** Minutes logged in the last 7 days (today included). */
-  minutes7d: number;
-  /** Minutes per day for the last 14 days, oldest → newest. */
-  daily14: number[];
   lastLogged: string | null;
 }
 
@@ -24,13 +20,15 @@ export interface SandboxMilestone {
 }
 
 /**
- * What the list page draws its rulers from, per sandbox id. Separate from
+ * The rest of what the list page shows, per sandbox id. Separate from
  * `SandboxSummary`, which the sidebar loads on every page.
  */
-export interface SandboxRuler {
-  /** Sessions as [date, minutes], oldest → newest. May miss the oldest ones. */
-  sessions: [date: string, minutes: number][];
+export interface SandboxShelfItem {
+  /** The last few sessions, newest first. */
+  recent: { title: string | null; minutes: number; date: string }[];
   milestones: SandboxMilestone[];
+  /** Recent pace (`recentPace`); 0 after more than 10 days without a session. */
+  weeklyMinutes: number;
 }
 
 /** The detail page header: sandbox, trend/streak/pace insights and named milestones. */
@@ -59,5 +57,5 @@ export type NewSandboxLog = {
   title?: string | null;
 };
 
-/** Spacing of the auto markers on the dial (owner decision: every 20h). */
+/** Length of a stretch (owner decision: every 20h). */
 export const MILESTONE_STEP_HOURS = 20;

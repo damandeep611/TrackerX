@@ -12,29 +12,21 @@ const at = (i: number) => ({ animationDelay: `${80 + i * STEP_MS}ms` });
  */
 export function Hero({ signedIn }: { signedIn: boolean }) {
   return (
-    <section className="mx-auto grid w-full max-w-6xl items-end gap-8 px-6 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-16">
-      <h1 className="max-w-[640px] font-serif text-[38px] leading-[1.06] tracking-[-0.02em] text-foreground sm:text-5xl lg:text-[54px]">
+    <section className="mx-auto w-full max-w-6xl px-6 pt-14 sm:pt-[70px]">
+      <h1 className="max-w-[15ch] font-serif text-[40px] leading-[1.05] tracking-[-0.022em] text-foreground sm:text-[54px] lg:text-[66px]">
         {LINES.map((line, i) => (
-          <span key={line} className="landing-rise inline-block" style={at(i)}>
+          // Inline, so the sentences wrap as one text; each fades in on its own.
+          <span key={line} className="landing-fade" style={at(i)}>
             {line}
-            {i < LINES.length - 1 && " "}
+            {i < LINES.length - 1 && " "}
           </span>
         ))}
       </h1>
-      <div className="landing-rise lg:pb-1.5" style={at(LINES.length)}>
-        <p className="max-w-[460px] text-pretty text-muted-foreground">
-          clockeden is a calm daily planner that writes down where your time actually went, and adds it up toward the
-          things you&apos;re getting good at.
+      <div className="landing-rise mt-8 flex flex-wrap items-center gap-x-7 gap-y-5" style={at(LINES.length)}>
+        <PrimaryCta signedIn={signedIn} />
+        <p className="max-w-[48ch] basis-80 text-pretty text-muted-foreground sm:flex-1">
+          A calm daily planner that writes down where your time actually went. Scroll through one Monday.
         </p>
-        <div className="mt-6 flex flex-wrap items-center gap-3">
-          <PrimaryCta signedIn={signedIn} className="h-11 rounded-full px-5 text-[15px]" />
-          <a
-            href="#day"
-            className="inline-flex h-11 items-center rounded-full border border-border-strong px-5 text-[15px] text-foreground outline-none transition-colors hover:bg-surface-2 focus-visible:ring-[3px] focus-visible:ring-ring"
-          >
-            Walk through a day
-          </a>
-        </div>
       </div>
     </section>
   );

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CornerDownLeft, Plus, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { IconBadge } from "@/components/ui/icon-badge";
+import { sandboxColors } from "@/lib/sandbox-stack";
 import { cn } from "@/lib/utils";
 import type { SkillListItem } from "@/hooks/useSkills";
 import type { SandboxSummary } from "@/types/sandbox";
@@ -37,6 +38,7 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
 
+  const colors = useMemo(() => sandboxColors(sandboxes ?? []), [sandboxes]);
   const entries = useMemo<Entry[]>(
     () => [
       { id: "add-task", group: "Actions", label: "Add a task to today", icon: <Plus />, href: "/dashboard/tracker?add=1", hint: "N" },
@@ -53,11 +55,11 @@ export function CommandPalette({
         id: `sandbox-${s.id}`,
         group: "Sandboxes" as const,
         label: s.name,
-        icon: <IconBadge icon={s.icon} hints={[s.name]} size="sm" className="size-5 [&_svg]:size-3" />,
+        icon: <IconBadge icon={s.icon} hints={[s.name]} color={colors[s.id]} size="sm" className="size-5 [&_svg]:size-3" />,
         href: `/dashboard/sandbox/${s.id}`,
       })),
     ],
-    [skills, sandboxes]
+    [skills, sandboxes, colors]
   );
 
   const q = query.trim().toLowerCase();

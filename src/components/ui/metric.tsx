@@ -201,64 +201,6 @@ function BarSparkline({
 }
 
 /* -------------------------------------------------------------------------- */
-/* SegmentedProgress: row of ticks, filled up to `value / max`. The filled    */
-/* ones rise one after another; a tick gained later rises on its own.         */
-/* -------------------------------------------------------------------------- */
-
-function SegmentedProgress({
-  value,
-  max = 100,
-  segments = 40,
-  color = "var(--brand-fill)",
-  height = 28,
-  markers,
-  className,
-  label,
-}: {
-  value: number
-  max?: number
-  segments?: number
-  color?: string
-  height?: number
-  /** Values where a milestone tick is drawn taller (e.g. every 20h of 80). */
-  markers?: number[]
-  className?: string
-  label?: string
-}) {
-  const ratio = max > 0 ? Math.min(Math.max(value / max, 0), 1) : 0
-  const filled = Math.round(ratio * segments)
-  const markerIdx = new Set((markers ?? []).map((m) => Math.round((m / max) * segments) - 1))
-  const [ref, play, delay] = useDrawIn<HTMLDivElement>()
-  return (
-    <div
-      ref={ref}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={max}
-      aria-valuenow={Math.min(value, max)}
-      className={cn("flex items-end gap-[3px]", className)}
-      style={{ height, ...play }}
-    >
-      {Array.from({ length: segments }).map((_, i) => (
-        <span
-          key={i}
-          className="relative flex-1 rounded-[2px] bg-border-strong/70"
-          style={{ height: markerIdx.has(i) ? "100%" : "78%" }}
-        >
-          {i < filled && (
-            <span
-              className="bar-in absolute inset-0 rounded-[2px]"
-              style={{ background: color, ...delay((i / segments) * 0.7) }}
-            />
-          )}
-        </span>
-      ))}
-    </div>
-  )
-}
-
-/* -------------------------------------------------------------------------- */
 /* ProgressBar: thin continuous bar.                                          */
 /* -------------------------------------------------------------------------- */
 
@@ -359,4 +301,4 @@ function FloatUp({ id, text, onDone }: { id: number | null; text: string; onDone
   )
 }
 
-export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, SegmentedProgress, ProgressBar, RollingText, FloatUp }
+export { AnimatedNumber, MetricValue, DeltaChip, BarSparkline, ProgressBar, RollingText, FloatUp }

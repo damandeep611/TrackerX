@@ -2,69 +2,46 @@
 
 import { gte, sql } from "drizzle-orm";
 import { db } from "@/db/drizzle";
+import { recentPace } from "@/lib/forecast";
+import { dateKey, HISTORY_WEEKS, lastNDays, type DashboardInsights } from "@/lib/insights";
 import { requireUser } from "@/lib/require-user";
 import { skillTime } from "@/lib/skill-time";
 import { getUserToday } from "@/lib/user-today";
-import {
-  lastNDays,
-  summarize,
-  type DashboardInsights,
-  type SkillActivity,
-} from "@/lib/insights";
 
-const HISTORY_DAYS = 365;
-const SKILL_DAYS = 14;
-
-/**
- * Everything the home dashboard's insight widgets need, in three grouped
- * queries run in parallel: per-day totals (1 year, for streaks/consistency/
- * week-over-week), per-skill per-day totals (14 days) and each skill's last log.
- */
+/** Each skill's time per day over the last 13 weeks, its last day and its pace, for the Overview (2 queries in parallel). */
 export async function getDashboardInsights(): Promise<DashboardInsights> {
   const userId = await requireUser();
 
   const now = await getUserToday();
-  const keys = lastNDays(HISTORY_DAYS, now);
-  const skillKeys = keys.slice(-SKILL_DAYS);
+  const today = dateKey(now);
+  const from = lastNDays(HISTORY_WEEKS * 7, now)[0];
 
   // The skills' own logs + Today tasks linked to them. Days are "YYYY-MM-DD", so they compare as text.
   const time = skillTime(userId);
-  const minutes = sql<number>`sum(${time.minutes})`.mapWith(Number);
-
-  const [daily, skillDaily, lastLogged] = await Promise.all([
+  const [daily, lastLogged] = await Promise.all([
     db
-      .select({ day: time.day, minutes })
+      .select({ skillId: time.skillId, day: time.day, minutes: sql<number>`sum(${time.minutes})`.mapWith(Number) })
       .from(time)
-      .where(gte(time.day, keys[0]))
-      .groupBy(time.day),
-    db
-      .select({ skillId: time.skillId, day: time.day, minutes })
-      .from(time)
-      .where(gte(time.day, skillKeys[0]))
+      .where(gte(time.day, from))
       .groupBy(time.skillId, time.day),
     db
-      .select({
-        skillId: time.skillId,
-        last: sql<string>`max(${time.day})`,
-      })
+      .select({ skillId: time.skillId, last: sql<string>`max(${time.day})` })
       .from(time)
       .groupBy(time.skillId),
   ]);
 
-  const summary = summarize(new Map(daily.map((r) => [r.day, r.minutes])), now, HISTORY_DAYS);
-
-  const skills: Record<string, SkillActivity> = {};
-  const ensure = (id: string) =>
-    (skills[id] ??= { minutes7d: 0, daily14: skillKeys.map(() => 0), lastLogged: null });
-  const dayIndex = new Map(skillKeys.map((k, i) => [k, i]));
-  for (const r of skillDaily) {
-    const idx = dayIndex.get(r.day);
-    if (idx === undefined) continue;
-    const s = ensure(r.skillId);
-    s.daily14[idx] += r.minutes;
-    if (idx >= SKILL_DAYS - 7) s.minutes7d += r.minutes;
+  const skills: DashboardInsights["skills"] = {};
+  for (const r of lastLogged) {
+    skills[r.skillId] = { days: {}, lastLogged: r.last, pace: { weeklyMinutes: 0, runDays: 0 } };
   }
-  for (const r of lastLogged) ensure(r.skillId).lastLogged = r.last;
+  for (const r of daily) {
+    const days = skills[r.skillId]?.days;
+    if (!days) continue;
+    // Time dated after today (logged in another time zone) counts as today's.
+    const day = r.day > today ? today : r.day;
+    days[day] = (days[day] ?? 0) + r.minutes;
+  }
+  for (const s of Object.values(skills)) s.pace = recentPace(new Map(Object.entries(s.days)), today);
 
-  return { ...summary, skills };
+  return { today, skills };
 }

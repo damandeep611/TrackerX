@@ -53,8 +53,3 @@ export function stretchMarkers(targetHours: number, totalMinutes: number, named:
   const reached = totalMinutes >= targetHours * 60;
   return [...markers, { hourMark: targetHours, label: null, reached, next: !reached && !markers.some((m) => m.next) }];
 }
-
-/** "20h" or "20h · Ship the MVP". */
-export function markerName(m: Pick<Marker, "hourMark" | "label">): string {
-  return m.label ? `${m.hourMark}h · ${m.label}` : `${m.hourMark}h`;
-}

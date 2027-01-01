@@ -11,7 +11,7 @@ export interface UserSettings {
   showSandboxes: boolean;
   /** The note to self under the day's name. */
   showNote: boolean;
-  /** When each Up next task would start, beside it. */
+  /** When each open task would start, beside it. */
   showStartTimes: boolean;
   /** The app's color, on every signed-in page. */
   accent: AccentKey;

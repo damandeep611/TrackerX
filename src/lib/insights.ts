@@ -1,5 +1,5 @@
 /**
- * Pure helpers for the home-dashboard insights (shared by the server action
+ * Pure helpers for skill and sandbox insights (shared by the server actions
  * and the client widgets; no DB access here).
  *
  * Days are calendar date keys ("YYYY-MM-DD"). Time logs store the user's local
@@ -10,16 +10,23 @@
 
 export type DayBucket = { date: string; minutes: number };
 
+/** A skill on the Overview. */
 export type SkillActivity = {
-  /** Minutes logged in the last 7 days (today included). */
-  minutes7d: number;
-  /** Minutes per day for the last 14 days, oldest → newest. */
-  daily14: number[];
-  /** Most recent day with a log, or null if never logged. */
+  /** Minutes per day over the last HISTORY_WEEKS weeks, days with time only. */
+  days: Record<string, number>;
+  /** Most recent day with time, or null if never logged. */
   lastLogged: string | null;
+  /** See `recentPace` in lib/forecast.ts. */
+  pace: { weeklyMinutes: number; runDays: number };
 };
 
 export type DashboardInsights = {
+  today: string;
+  skills: Record<string, SkillActivity>;
+};
+
+/** Trend, consistency and streak of one skill or sandbox. */
+export type ActivitySummary = {
   today: string;
   hasAnyLogs: boolean;
   /** Last 28 days, oldest → newest (zero-filled). */
@@ -33,7 +40,6 @@ export type DashboardInsights = {
     weekly: number[];
   };
   streak: { current: number; best: number; activeToday: boolean };
-  skills: Record<string, SkillActivity>;
 };
 
 export const CONSISTENCY_WINDOW = 28;
@@ -78,7 +84,7 @@ export function summarize(
   minutesByDay: Map<string, number>,
   today: Date = new Date(),
   historyDays = 365
-): Omit<DashboardInsights, "skills"> {
+): ActivitySummary {
   const keys = lastNDays(historyDays, today);
   const series = keys.map((k) => minutesByDay.get(k) ?? 0);
   const w = CONSISTENCY_WINDOW;
@@ -124,47 +130,27 @@ export function percentChange(current: number, previous: number): number | undef
   return ((current - previous) / previous) * 100;
 }
 
-/** One or two plain-language sentences for the dashboard header. */
-export function buildTakeaway(i: DashboardInsights): string {
-  if (!i.hasAnyLogs) return "Log your first session and your trends will show up here.";
-
-  const { minutes, prevMinutes } = i.last7;
-  const diff = minutes - prevMinutes;
-  let trend: string;
-  if (minutes === 0) {
-    trend =
-      prevMinutes > 0
-        ? `Nothing logged in the last 7 days, down from ${formatHours(prevMinutes)} the week before.`
-        : "Nothing logged in the last 7 days.";
-  } else if (prevMinutes === 0) {
-    trend = `${formatHours(minutes)} logged in the last 7 days, up from nothing the week before.`;
-  } else if (Math.abs(diff) < 30) {
-    trend = `You're on pace with last week at ${formatHours(minutes)}.`;
-  } else {
-    trend = `You're ${formatHours(Math.abs(diff))} ${diff > 0 ? "ahead of" : "behind"} last week.`;
-  }
-
-  const s = i.streak;
-  let streak = "";
-  if (s.activeToday && s.current >= 2) streak = ` ${s.current}-day streak and counting.`;
-  else if (!s.activeToday && s.current >= 1)
-    streak = ` Log today to keep your ${s.current}-day streak.`;
-
-  return trend + streak;
-}
-
 /* -------------------------------------------------------------------------- */
 /* Skill page                                                                 */
 /* -------------------------------------------------------------------------- */
 
-export type SkillInsights = Omit<DashboardInsights, "skills"> & {
+export type SkillInsights = ActivitySummary & {
   totalMinutes: number;
   lastLogged: string | null;
   /** Rolling 7-day blocks ending today (8 blocks), oldest → newest. */
   weekly: { start: string; end: string; minutes: number }[];
 };
 
-export const PACE_WEEKS = 4;
+/** What the skill page's chart reads beside the insights. */
+export type SkillHistory = {
+  /** The last HISTORY_WEEKS rolling 7-day blocks ending today, oldest → newest. */
+  weeks: { start: string; end: string; minutes: number }[];
+  /** The same blocks per task (linked Today tasks by title and tag), and its time before them. */
+  parts: { title: string; tags: string[]; before: number; weeks: number[] }[];
+  /** See `recentPace` in lib/forecast.ts. */
+  pace: { weeklyMinutes: number; runDays: number };
+};
+export const HISTORY_WEEKS = 13;
 
 /** Days of history behind SkillInsights: 8 weekly blocks, also covers the 2×28-day consistency comparison. */
 export const INSIGHTS_WINDOW_DAYS = 56;
@@ -191,80 +177,4 @@ export function buildProjectInsights(
     lastLogged: totals?.last ?? null,
     weekly,
   };
-}
-
-/** Average minutes per week over the last PACE_WEEKS weekly blocks. */
-export function weeklyPace(insights: SkillInsights): number {
-  const recent = insights.weekly.slice(-PACE_WEEKS);
-  return sum(recent.map((w) => w.minutes)) / Math.max(recent.length, 1);
-}
-
-/** Date key `minutes` from today at `weeklyMinutes` per week, or null without a pace. */
-export function etaAtPace(today: string, minutes: number, weeklyMinutes: number): string | null {
-  if (minutes <= 0) return today;
-  if (weeklyMinutes <= 0) return null;
-  return dateKey(new Date(Date.parse(`${today}T00:00:00Z`) + (minutes / weeklyMinutes) * 7 * 86_400_000));
-}
-
-/**
- * Projected finish at the recent pace (average of the last `PACE_WEEKS` weekly
- * blocks). Null when the target is reached or there is no recent activity.
- */
-export function projectEta(
-  insights: SkillInsights,
-  targetHours: number
-): { weeklyMinutes: number; remainingMinutes: number; date: string | null; weeks: number | null } {
-  const weeklyMinutes = weeklyPace(insights);
-  const remainingMinutes = Math.max(targetHours * 60 - insights.totalMinutes, 0);
-  if (remainingMinutes === 0 || weeklyMinutes <= 0) {
-    return { weeklyMinutes, remainingMinutes, date: null, weeks: null };
-  }
-  const weeks = remainingMinutes / weeklyMinutes;
-  const date = etaAtPace(insights.today, remainingMinutes, weeklyMinutes);
-  return { weeklyMinutes, remainingMinutes, date, weeks };
-}
-
-/** "Mar 3" or "Mar 3, 2027" when not this year. */
-export function formatDay(key: string, today?: string): string {
-  const d = new Date(`${key}T00:00:00Z`);
-  const sameYear = today ? key.slice(0, 4) === today.slice(0, 4) : true;
-  return d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  });
-}
-
-/** One or two plain-language sentences for the skill page header. */
-export function buildSkillTakeaway(
-  i: SkillInsights,
-  targetHours: number,
-  emptyText = "No time logged yet. Pick a task and log your first session."
-): string {
-  if (i.totalMinutes === 0) return emptyText;
-  const eta = projectEta(i, targetHours);
-  if (eta.remainingMinutes === 0) {
-    return `Target reached with ${formatHours(i.totalMinutes)} logged. Keep going or raise the target.`;
-  }
-
-  let pace: string;
-  if (eta.date) {
-    pace = `At your recent pace (${formatHours(eta.weeklyMinutes)}/week) you'll reach ${targetHours}h around ${formatDay(eta.date, i.today)}.`;
-  } else {
-    const ago = i.lastLogged ? daysBetween(i.lastLogged, i.today) : null;
-    pace = `No time in the last ${PACE_WEEKS} weeks, so there's no finish date yet${
-      ago ? ` (last logged ${ago} days ago)` : ""
-    }.`;
-  }
-
-  const { minutes, prevMinutes } = i.last7;
-  const diff = minutes - prevMinutes;
-  let week = "";
-  if (minutes > 0 && prevMinutes > 0 && Math.abs(diff) >= 30) {
-    week = ` ${formatHours(minutes)} this week, ${formatHours(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than last week.`;
-  } else if (minutes > 0 && prevMinutes === 0) {
-    week = ` ${formatHours(minutes)} this week after a quiet week before.`;
-  }
-  return pace + week;
 }

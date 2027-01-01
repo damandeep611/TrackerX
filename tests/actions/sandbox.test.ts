@@ -5,7 +5,7 @@ import {
   getSandboxes,
   getSandboxLogs,
   getSandboxOverview,
-  getSandboxRulers,
+  getSandboxShelf,
   logSandboxSession,
   restoreSandboxLog,
   setMilestoneLabel,
@@ -21,12 +21,26 @@ describe("sandboxes", () => {
     const sandboxId = await create();
     await ok(logSandboxSession({ sandboxId, minutes: 90, date: TODAY, title: "Dial" }));
     await ok(logSandboxSession({ sandboxId, minutes: 30, date: YESTERDAY }));
-    expect((await getSandboxes()).sandboxes).toMatchObject([{ totalMinutes: 120, minutes7d: 120, lastLogged: TODAY }]);
+    expect((await getSandboxes()).sandboxes).toMatchObject([{ totalMinutes: 120, lastLogged: TODAY }]);
     expect((await getSandboxOverview(sandboxId))?.insights).toMatchObject({ totalMinutes: 120, streak: { current: 2 } });
-    expect((await getSandboxRulers())[sandboxId].sessions).toEqual([
-      [YESTERDAY, 30],
-      [TODAY, 90],
-    ]);
+    expect((await getSandboxShelf())[sandboxId]).toEqual({
+      recent: [
+        { title: "Dial", minutes: 90, date: TODAY },
+        { title: null, minutes: 30, date: YESTERDAY },
+      ],
+      milestones: [],
+      weeklyMinutes: 120,
+    });
+  });
+
+  it("show their own last four sessions on the shelf, newest first", async () => {
+    const [a, b] = [await create(), await create()];
+    for (const minutes of [10, 20, 30, 40, 50]) await ok(logSandboxSession({ sandboxId: a, minutes, date: TODAY }));
+    await ok(logSandboxSession({ sandboxId: b, minutes: 15, date: YESTERDAY }));
+    await ok(setMilestoneLabel({ sandboxId: b, hourMark: 20, label: "MVP" }));
+    const shelf = await getSandboxShelf();
+    expect(shelf[a].recent).toHaveLength(4);
+    expect(shelf[b]).toMatchObject({ recent: [{ minutes: 15 }], milestones: [{ hourMark: 20, label: "MVP" }] });
   });
 
   it("take 1 to 180 minutes per session", async () => {

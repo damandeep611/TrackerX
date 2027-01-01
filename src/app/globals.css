@@ -398,16 +398,7 @@
   .history-bar { animation: none; }
 }
 
-/* Sandboxes page: marks and ticks grow out of the baseline, one after another (`--at` = delay). */
-@keyframes mark-in {
-  from { opacity: 0; transform: scaleY(0); }
-  60% { opacity: 1; transform: scaleY(1.25); }
-}
-.mark-in {
-  animation: mark-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: var(--at, 0s);
-  animation-play-state: var(--play, running);
-}
+/* Areas that fade in, one after another (`--at` = delay). */
 @keyframes tint-in {
   from { opacity: 0; }
 }
@@ -432,13 +423,28 @@
   animation-delay: var(--at, 0s);
   animation-play-state: var(--play, running);
 }
-/* A session that was just logged: a highlight that fades out. */
+/* A row that was just added: a highlight that fades out. */
 @keyframes row-wash {
   0%, 35% { background-color: color-mix(in oklab, var(--brand) 18%, transparent); }
 }
 .row-wash { animation: row-wash 1.8s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .mark-in, .tint-in, .bar-in, .sweep-in, .row-wash { animation: none; }
+  .tint-in, .bar-in, .sweep-in, .row-wash { animation: none; }
+}
+
+/* The landing page keeps the dark theme with warmer greys, like a notebook at night. */
+.dark.landing {
+  --background: oklch(0.165 0.004 70);
+  --foreground: oklch(0.95 0.008 85);
+  --card: oklch(0.2 0.005 70);
+  --surface-2: oklch(0.225 0.006 70);
+  --surface-3: oklch(0.27 0.007 70);
+  --muted-foreground: oklch(0.72 0.012 80);
+  --subtle-foreground: oklch(0.6 0.012 80);
+  --border: oklch(0.28 0.007 70);
+  --border-strong: oklch(0.35 0.008 70);
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
 }
 
 /* Landing hero: a CSS entrance, so the text shows before (and without) JavaScript. */
@@ -449,6 +455,9 @@
 .landing-rise {
   animation: landing-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.landing-fade {
+  animation: tint-in 0.9s ease-out both;
+}
 @media (prefers-reduced-motion: reduce) {
-  .landing-rise { animation: none; }
+  .landing-rise, .landing-fade { animation: none; }
 }

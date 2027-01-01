@@ -24,6 +24,15 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [x] **App color + fill style in Settings** **[migration]** (2026-12-24): Green, Blue, Indigo, Rose, Orange; Light or Solid. Owner runs generate + migrate.
 - [x] **Micro-interactions on the other pages** (2026-12-24, Overview, Skill).
 
+## 0b. 2027 redesign, from the all-pages mockups (one page at a time)
+- [x] **Today: one list** (2027-01-01, mockup T3): finished tasks above a now line, open ones below, Backlog beside the log; the dial card stays as it was.
+- [x] **Skill page: forecast** (2027-01-01, mockup K6): Forecast / Plan a finish, dotted columns for weeks to come, on hold after 10 days without time.
+- [x] **Overview: skills beside the trends** (2027-01-01, mockup O5): skill cards with their finish date, this week against last week, hours per day, 13 weeks; pointing at a skill shows its hours in every chart.
+- [x] **History** (2027-01-01, mockup H5): filter by skill, the day picked opens beside the list, ↑/↓ walk the days.
+- [x] **Sandboxes** (2027-01-01, mockups LB + DD): the list is a shelf of filling columns, the page only logs time and shows it as layers.
+- [x] **Settings, Sign in, Landing** (2027-01-01, mockups S1, I1, W2). The sidebar stays as it is (owner).
+- [ ] Pick a sandbox's colour yourself (now given by the order they were made) **[migration]**.
+
 ## 1. Tracker
 - [x] ★ **Link a tracker task to a skill** **[migration]** (2026-12-24; skills only, sandboxes are out by choice): its actual time counts there too, so no hour is logged twice. See `README.md` for the full direction and the open questions.
 - [ ] ★ **Working past midnight**: a "my day ends at 4am" offset in `getUserToday()` and the client's today.
@@ -36,7 +45,7 @@ Pick one item at a time. ★ = suggested first. **[migration]** = schema change 
 - [ ] ★ **Keyboard flow**: `N` focuses the add row; Tab between cells; Enter → next row; Space ticks done.
 - [ ] Repeating tasks ("every weekday") **[migration]**.
 - [ ] "Today" card on `/dashboard`: progress, tasks done, next task (a full-width "Today snapshot" strip was mocked as Overview B on the Dec 2026 canvas; not chosen yet).
-- [ ] Check the Dec 2026 Today + Overview refresh in light mode (only dark was screenshotted).
+- [ ] `recharts` + `ui/chart.tsx` are no longer used (the Overview draws its own charts): drop the package, both lockfiles.
 - [ ] Estimate multiplier ("you take ~1.4× your estimates").
 - [ ] Overloaded-tomorrow note vs usual available hours.
 - [ ] **A push to finish** (own task, 2027-01-01; to talk through first): an evening line on a block task ("30m more finishes this today"), and a prompt for tasks carried over 3+ days: finish, shrink or drop.
@@ -52,7 +61,7 @@ Vitest + PGlite: privacy, limits, tracker, skills, sandboxes, calculations, migr
 - [ ] Browser tests of the real pages (needs a way past Google sign-in).
 
 ## 4. Smoke test on the live site
-- [ ] Skill page: add task, status (click + S/X), log +15m / "1h 30m" / "4h" warning, Undo, delete, tags, Insights.
+- [ ] Skill page: add task, status (click + S/X), log +15m / "1h 30m" / "4h" warning, Undo, delete, tags, Forecast / Plan a finish.
 - [ ] Sandbox: create, quick-log from card + panel (L), Undo, delete session, name a milestone, resources, delete sandbox.
 - [ ] Tracker: edit cells, reorder (drag + Alt+↑/↓), delete + Undo, end of day → next day "Add to today", History.
 - [ ] Sign-in: from landing, from `/sign-in?next=/dashboard/sandbox`, cancel at Google → error shown, sign-out keeps the theme.

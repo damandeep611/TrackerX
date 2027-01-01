@@ -1,499 +1,410 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Lightbulb, NotebookPen } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { RollingText } from "@/components/ui/metric";
+import { PageHeader } from "@/components/ui/page";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useDialMode } from "@/hooks/useDialMode";
+import { useDrawIn } from "@/hooks/useDrawIn";
 import { useNowMinute } from "@/hooks/useNowMinute";
+import { hoursInWords } from "@/lib/forecast";
 import {
-  buildClockSegments,
-  DEFAULT_WINDOW_START,
-  formatClock,
-  minuteOfDay,
-  type DialMode,
-} from "@/lib/day-clock";
-import { formatDuration } from "@/lib/duration";
-import { formatMaybe, formatShortDate, mondayOf, shiftDate } from "@/lib/tracker";
+  historyAxis,
+  historyWeeks,
+  loggedOn,
+  NO_SKILL,
+  PEAK_MINUTES,
+  skillOf,
+  usualHours,
+  type HistoryAxis,
+  type HistoryDay,
+  type HistoryFilter,
+  type HistoryWeek,
+} from "@/lib/history";
 import { duration, ease } from "@/lib/motion";
+import { formatMaybe, formatShortDate, mondayOf, shiftDate } from "@/lib/tracker";
 import { cn } from "@/lib/utils";
-import { TRACKER_HISTORY_DAYS, type TrackerDaySummary } from "@/types/tracker";
-import { BAR_CELL, END_CELL, hourLabel, pos, ROW_GRID, segmentColor, span, type Axis, type DayLine, type UsualDay } from "./history-grid";
-import { BackToTop, HistoryStrip } from "./HistoryStrip";
-
-/** Weeks shown at first, and added by "Show older weeks". */
-const WEEKS_PAGE = 4;
-/** "A usual day" looks at this many days, today included. */
-const USUAL_DAYS = 14;
-/** Bin width of the "A usual day" histogram, in minutes. */
-const USUAL_BIN = 30;
-/** Share of the planned time that counts as a full day (mini bar turns green). */
-const GOOD_DAY = 0.85;
-
-interface Week {
-  monday: string;
-  days: DayLine[];
-}
+import type { TrackerDaySummary } from "@/types/tracker";
+import { dayMonth, hourLabel, pos, ROW_GRID, span, weekday } from "./history-grid";
+import { HistoryDayCard, type HistorySkill } from "./HistoryDayCard";
+import { BackToTop, HistoryScale } from "./HistoryScale";
+import { useSkillOptions } from "./SkillLink";
 
 /**
- * Every day of the last 13 weeks as a bar across the hours: the lighter band is
- * the window set for the day, the marks are logged time (green = a finished
- * task, brand = still open, amber = outside the window). Newest first, grouped
- * by week. A row opens to show the day's tasks, its note and a link to the day.
- * "A usual day" and the hours stay on top while scrolling (`HistoryStrip`).
+ * Every day of the last 13 weeks as a bar across the hours, in the colours of the skills,
+ * beside the day that is picked. The chips on top count one skill only: other time fades,
+ * every total and the usual hours follow. Where there is no room beside the list, the
+ * picked day opens under its row.
  */
 export function TrackerHistory({
   days,
   today,
+  onBack,
   onOpenDay,
 }: {
-  /** Summaries of the days that exist, any order. */
-  days: TrackerDaySummary[];
+  /** Summaries of the days that exist, any order; undefined while loading. */
+  days: TrackerDaySummary[] | undefined;
   today: string;
+  onBack: () => void;
   onOpenDay: (date: string) => void;
 }) {
-  const [shownWeeks, setShownWeeks] = useState(WEEKS_PAGE);
-  const [open, setOpen] = useState<string | null>(null);
+  const [filter, setFilter] = useState<HistoryFilter>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  // Only narrow pages fold the picked day away.
+  const [unfolded, setUnfolded] = useState(false);
+  const [hot, setHot] = useState<number | null>(null);
   const [mode] = useDialMode();
   const nowMinute = useNowMinute();
+  const list = useRef<HTMLDivElement>(null);
+  const options = useSkillOptions();
 
-  const { weeks, lines, axis, usual } = useMemo(() => buildHistory(days, today), [days, today]);
+  const weeks = useMemo(() => historyWeeks(days ?? [], today), [days, today]);
+  const lines = useMemo(() => weeks.flatMap((w) => w.days), [weeks]);
+  const axis = useMemo(() => historyAxis(lines), [lines]);
+  const usual = useMemo(() => usualHours(lines, axis, filter), [lines, axis, filter]);
 
-  if (weeks.length === 0) {
+  // Only skills with time in these weeks get a chip.
+  const skills = useMemo(() => {
+    const used = new Set(lines.flatMap((l) => (l.day?.tasks ?? []).filter((t) => t.actualMinutes).map(skillOf)));
+    const named: HistorySkill[] = options.map((s) => ({ id: s.id, name: s.name, color: s.color }));
+    return new Map([...named, { id: NO_SKILL, name: "No skill", color: null }].filter((s) => used.has(s.id)).map((s) => [s.id, s]));
+  }, [lines, options]);
+
+  const has = (l: HistoryDay) => loggedOn(l, filter) > 0;
+  const shown = lines.find((l) => l.date === picked) ?? lines.find(has) ?? lines[0];
+
+  const pick = (date: string) => {
+    setPicked(date);
+    setHot(null);
+  };
+  const choose = (next: HistoryFilter) => {
+    setFilter(next);
+    setHot(null);
+    // A day without the skill would say 0m: go to the last one that has it.
+    if (next !== null && shown && loggedOn(shown, next) === 0) pick(lines.find((l) => loggedOn(l, next) > 0)?.date ?? shown.date);
+  };
+
+  // Up and down walk through the days (with the picked skill).
+  const walk = useRef<(step: 1 | -1) => void>(() => {});
+  useEffect(() => {
+    walk.current = (step) => {
+      const at = lines.findIndex((l) => l.date === shown?.date);
+      const next = (step === 1 ? lines.slice(at + 1) : lines.slice(0, Math.max(at, 0)).reverse()).find((l) => filter === null || has(l));
+      if (!next) return;
+      pick(next.date);
+      const row = list.current?.querySelector<HTMLElement>(`[data-row-day="${next.date}"]`);
+      if (row && document.activeElement?.matches("[data-row-day]")) row.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: "nearest" });
+    };
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true], [role=menu], [role=dialog]")) return;
+      e.preventDefault();
+      walk.current(e.key === "ArrowDown" ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const skill = filter === null ? null : skills.get(filter) ?? null;
+  const peak = usual.peakFrom === null ? null : `${hourLabel(usual.peakFrom, mode)} to ${hourLabel(usual.peakFrom + PEAK_MINUTES, mode)}`;
+  const header = (
+    <PageHeader
+      title="History"
+      description={
+        peak === null
+          ? "Every day you planned, and when you worked."
+          : skill && filter !== NO_SKILL
+            ? `You usually work on ${skill.name} from ${peak}.`
+            : `Your busiest hours are ${peak}.`
+      }
+      actions={
+        <Button variant="outline" size="sm" onClick={onBack}>
+          Back to today
+        </Button>
+      }
+    />
+  );
+
+  if (!days) {
     return (
-      <EmptyState
-        icon={<NotebookPen />}
-        title="No history yet"
-        description="Each day you plan in Today is kept here. Come back after a few days to see how your hours add up."
-      />
+      <>
+        {header}
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]" aria-busy="true" aria-label="Loading history">
+          <Skeleton className="h-[36rem] rounded-2xl" />
+          <Skeleton className="h-80 rounded-2xl max-lg:hidden" />
+        </div>
+      </>
+    );
+  }
+  if (!shown) {
+    return (
+      <>
+        {header}
+        <EmptyState
+          icon={<NotebookPen />}
+          title="No history yet"
+          description="Each day you plan in Today is kept here. Come back after a few days to see how your hours add up."
+        />
+      </>
     );
   }
 
-  const visible = weeks.slice(0, shownWeeks);
+  const total = lines.reduce((sum, l) => sum + loggedOn(l, filter), 0);
+  const worked = lines.filter(has).length;
   const thisMonday = mondayOf(today);
+  const nameOf = (monday: string) =>
+    monday === thisMonday
+      ? "This week"
+      : monday === shiftDate(thisMonday, -7)
+        ? "Last week"
+        : `${dayMonth(monday)} to ${dayMonth(shiftDate(monday, 6))}`;
+  const card = {
+    line: shown,
+    title: shown.date === today ? "Today" : `${weekday(shown.date)} ${dayMonth(shown.date)}`,
+    week: nameOf(mondayOf(shown.date)),
+    filter,
+    skills,
+    mode,
+    hot,
+    onPoint: setHot,
+    onOpenDay: () => onOpenDay(shown.date),
+  };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-xl text-sm text-muted-foreground">
-          When you worked, day by day. The lighter band is the window you set for the day. Open a day to see its tasks.
-          {usual && ` Your busiest hours are ${hourLabel(usual.peakFrom, mode)} to ${hourLabel(usual.peakFrom + 180, mode)}.`}
+    <div className="@container/history space-y-3">
+      <div className="pb-2">{header}</div>
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        {skills.size > 1 ? (
+          <div role="group" aria-label="Filter by skill" className="flex min-w-0 flex-wrap gap-1.5">
+            <FilterChip on={filter === null} onClick={() => choose(null)}>
+              Everything
+            </FilterChip>
+            {[...skills.values()].map((s) => (
+              <FilterChip key={s.id} on={filter === s.id} onClick={() => choose(filter === s.id ? null : s.id)}>
+                <span className="size-2 shrink-0 rounded-full" style={{ background: s.color ?? "var(--subtle-foreground)" }} aria-hidden />
+                <span className="truncate">{s.name}</span>
+              </FilterChip>
+            ))}
+          </div>
+        ) : (
+          <span />
+        )}
+        <p className="text-[13px] text-muted-foreground" aria-live="polite">
+          <RollingText value={hoursInWords(total)} className="tabular font-semibold text-foreground" /> on {worked}{" "}
+          {worked === 1 ? "day" : "days"}
         </p>
-        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Legend">
-          <LegendItem className="bg-success">Finished task</LegendItem>
-          <LegendItem className="bg-brand">Still open</LegendItem>
-          <LegendItem className="bg-warning">Outside the window</LegendItem>
-        </ul>
       </div>
 
-      <Card className="relative gap-0">
-        <HistoryStrip lines={lines} usual={usual} axis={axis} mode={mode} today={today} />
-        <HourLines axis={axis} />
-        <div className="relative pb-1.5">
-          {visible.map((w, i) => (
-            <WeekGroup
-              key={w.monday}
-              week={w}
-              delay={(i % WEEKS_PAGE) * 7}
-              thisMonday={thisMonday}
-              today={today}
-              axis={axis}
-              mode={mode}
-              nowMinute={nowMinute}
-              open={open}
-              onToggle={(d) => setOpen((o) => (o === d ? null : d))}
-              onOpenDay={onOpenDay}
-            />
+      <div className="grid items-start gap-6 @4xl/history:grid-cols-[minmax(0,1fr)_21rem] @5xl/history:grid-cols-[minmax(0,1fr)_25rem]">
+        <div ref={list} className="@container min-w-0">
+          <HistoryScale usual={usual} axis={axis} mode={mode} color={skill?.color ?? null} rows={list} />
+          {weeks.map((w) => (
+            <Week key={w.monday} name={nameOf(w.monday)} week={w} filter={filter}>
+              {w.days.map((l, i) => {
+                const on = l.date === shown.date;
+                return (
+                  <li key={l.date}>
+                    <DayRow
+                      line={l}
+                      order={i}
+                      today={today}
+                      axis={axis}
+                      skills={skills}
+                      filter={filter}
+                      nowMinute={l.date === today ? nowMinute : null}
+                      on={on}
+                      unfolded={on && unfolded}
+                      hot={on ? hot : null}
+                      onPoint={on ? setHot : undefined}
+                      onPick={() => {
+                        setUnfolded(!(on && unfolded));
+                        pick(l.date);
+                      }}
+                    />
+                    <AnimatePresence initial={false}>
+                      {on && unfolded && (
+                        <motion.div
+                          className="overflow-hidden @4xl/history:hidden"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: "auto", opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={{ duration: duration.base, ease: ease.out }}
+                        >
+                          <HistoryDayCard {...card} className="mt-1.5 mb-3" />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </li>
+                );
+              })}
+            </Week>
           ))}
+          <p className="px-2 pt-6 pb-2 text-xs text-subtle-foreground">
+            The last 13 weeks of Today. Time added on a skill&apos;s own page has no time of day, so it isn&apos;t here.
+          </p>
+          <BackToTop />
         </div>
-      </Card>
+        <HistoryDayCard
+          {...card}
+          className="sticky top-4 max-h-[calc(100dvh-2rem)] @max-4xl/history:hidden"
+          hint={
+            <span className="flex items-center gap-1">
+              <Key>↑</Key>
+              <Key>↓</Key>
+              <span className="ml-1">other days</span>
+            </span>
+          }
+        />
+      </div>
+    </div>
+  );
+}
 
-      <div className="flex flex-col items-center gap-2 text-xs text-subtle-foreground">
-        {shownWeeks < weeks.length ? (
-          <Button variant="outline" size="sm" className="rounded-full" onClick={() => setShownWeeks((n) => n + WEEKS_PAGE)}>
-            Show older weeks
-          </Button>
+function Key({ children }: { children: string }) {
+  return <kbd className="grid h-5 min-w-5 place-items-center rounded-md border border-border bg-surface-2 font-sans text-[11px]">{children}</kbd>;
+}
+
+function FilterChip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-8 max-w-56 items-center gap-2 rounded-full px-3 text-[13px] whitespace-nowrap transition-[background-color,color,transform] duration-150 outline-none focus-visible:ring-[3px] focus-visible:ring-ring active:scale-[0.97]",
+        on ? "bg-foreground text-background" : "bg-surface-3 text-foreground hover:bg-border-strong"
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Its name, its total, and its days; a week with nothing planned is its name only. */
+function Week({ name, week, filter, children }: { name: string; week: HistoryWeek; filter: HistoryFilter; children: React.ReactNode }) {
+  const [ref, play] = useDrawIn<HTMLElement>();
+  const minutes = week.days.reduce((sum, l) => sum + loggedOn(l, filter), 0);
+  const empty = week.days.every((l) => !l.day);
+  return (
+    <section ref={ref} aria-label={name} style={play}>
+      <div className={cn("flex items-baseline gap-3 px-2 pt-5 pb-1.5 transition-opacity", minutes === 0 && "opacity-50")}>
+        <h2 className="text-sm font-semibold text-foreground">{name}</h2>
+        {minutes > 0 ? (
+          <RollingText value={formatMaybe(minutes)} className="tabular text-[13px] text-muted-foreground" />
         ) : (
-          <span>That&apos;s everything from the last {Math.round(TRACKER_HISTORY_DAYS / 7)} weeks.</span>
+          <span className="text-[13px] text-muted-foreground">{empty ? "nothing planned" : "nothing logged"}</span>
         )}
       </div>
-      <BackToTop />
-    </div>
-  );
-}
-
-/** Faint hour lines behind every row, at the strip's labels. */
-function HourLines({ axis }: { axis: Axis }) {
-  return (
-    <div className={cn(ROW_GRID, "pointer-events-none absolute inset-x-0 top-24 bottom-0 items-stretch px-5")} aria-hidden>
-      <div className={cn(BAR_CELL, "relative")}>
-        {axis.ticks
-          .filter((t) => t > axis.from && t < axis.to)
-          .map((t) => (
-            <span key={t} className="absolute inset-y-0 w-px bg-foreground/6" style={{ left: `${pos(t, axis)}%` }} />
-          ))}
-      </div>
-    </div>
-  );
-}
-
-function LegendItem({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <li className="flex items-center gap-1.5">
-      <span className={cn("size-2 rounded-full", className)} aria-hidden />
-      {children}
-    </li>
-  );
-}
-
-function WeekGroup({
-  week,
-  delay,
-  thisMonday,
-  today,
-  axis,
-  mode,
-  nowMinute,
-  open,
-  onToggle,
-  onOpenDay,
-}: {
-  week: Week;
-  /** Rows above this week in the batch that loaded with it; its bars draw in after theirs. */
-  delay: number;
-  thisMonday: string;
-  today: string;
-  axis: Axis;
-  mode: DialMode;
-  nowMinute: number | null;
-  open: string | null;
-  onToggle: (date: string) => void;
-  onOpenDay: (date: string) => void;
-}) {
-  const range = `${dayMonth(week.monday)} to ${dayMonth(shiftDate(week.monday, 6))}`;
-  const title =
-    week.monday === thisMonday ? "This week" : week.monday === shiftDate(thisMonday, -7) ? "Last week" : range;
-  const minutes = week.days.reduce((s, d) => s + (d.day?.actualMinutes ?? 0), 0);
-  const plan = week.days.reduce((s, d) => s + (d.day ? target(d.day) : 0), 0);
-  const best = week.days.reduce<DayLine | null>(
-    (b, d) => ((d.day?.actualMinutes ?? 0) > (b?.day?.actualMinutes ?? 0) ? d : b),
-    null
-  );
-  const worked = week.days.filter((d) => (d.day?.actualMinutes ?? 0) > 0).length;
-  const notes = [
-    plan > 0 && `${Math.round((minutes / plan) * 100)}% of plan`,
-    best && worked > 1 && `best day ${weekday(best.date, "long")}`,
-  ].filter(Boolean);
-
-  return (
-    <section aria-label={title}>
-      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1 px-3.5 pt-4 pb-1.5">
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        <span className="tabular text-xs text-muted-foreground">
-          {formatMaybe(minutes, "0m")}
-          {week.monday === thisMonday && <span className="ml-1 font-sans">so far</span>}
-        </span>
-        {notes.length > 0 && <span className="text-xs text-subtle-foreground">{notes.join(", ")}</span>}
-        <span className="min-w-6 flex-1 self-center border-t border-border" aria-hidden />
-      </div>
-      <ul>
-        {week.days.map((d, i) => (
-          <li key={d.date} data-day={d.date} className="group/day">
-            <DayRow
-              line={d}
-              delay={delay + i}
-              isToday={d.date === today}
-              axis={axis}
-              mode={mode}
-              nowMinute={d.date === today ? nowMinute : null}
-              open={open === d.date}
-              onToggle={() => onToggle(d.date)}
-              onOpenDay={() => onOpenDay(d.date)}
-            />
-          </li>
-        ))}
-      </ul>
+      {!empty && <ul>{children}</ul>}
     </section>
   );
 }
 
 function DayRow({
   line,
-  delay,
-  isToday,
+  order,
+  today,
   axis,
-  mode,
+  skills,
+  filter,
   nowMinute,
-  open,
-  onToggle,
-  onOpenDay,
+  on,
+  unfolded,
+  hot,
+  onPoint,
+  onPick,
 }: {
-  line: DayLine;
-  delay: number;
-  isToday: boolean;
-  axis: Axis;
-  mode: DialMode;
+  line: HistoryDay;
+  /** Its place in the week, for the draw-in. */
+  order: number;
+  today: string;
+  axis: HistoryAxis;
+  skills: ReadonlyMap<string, HistorySkill>;
+  filter: HistoryFilter;
   nowMinute: number | null;
-  open: boolean;
-  onToggle: () => void;
-  onOpenDay: () => void;
+  on: boolean;
+  unfolded: boolean;
+  hot: number | null;
+  onPoint?: (task: number | null) => void;
+  onPick: () => void;
 }) {
-  // The task pointed at in the open day: its marks stand out in the bar.
-  const [hot, setHot] = useState<number | null>(null);
-  const d = line.day;
-  const label = isToday ? "Today" : formatShortDate(line.date);
-  const detailId = `history-${line.date}`;
-
-  if (!d || d.total === 0) {
-    return (
-      <div className={cn(ROW_GRID, "rounded-xl px-3.5 py-1.5 transition-colors group-data-reading/day:bg-foreground/4")}>
-        <span className="text-[13px] text-subtle-foreground">{label}</span>
-        <div className={cn(BAR_CELL, "h-6 rounded-md bg-foreground/2")} aria-hidden />
-        <span className={cn(END_CELL, "text-[13px] text-subtle-foreground")}>off</span>
-      </div>
-    );
-  }
-
-  const plan = target(d);
-  const pct = plan > 0 ? Math.min(d.actualMinutes / plan, 1) : 0;
-
+  const minutes = loggedOn(line, filter);
+  const label = line.date === today ? "Today" : formatShortDate(line.date);
+  const total = minutes > 0 ? formatMaybe(minutes) : filter !== null ? "" : line.day ? "0m" : "off";
   return (
-    <>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        aria-controls={detailId}
-        aria-label={`${label}: ${formatMaybe(d.actualMinutes, "nothing")} logged${plan > 0 ? ` of ${formatDuration(plan)}` : ""}`}
+    <button
+      type="button"
+      data-row-day={line.date}
+      aria-pressed={on}
+      aria-expanded={unfolded}
+      aria-label={`${label}: ${minutes > 0 ? `${formatMaybe(minutes)} logged` : line.day ? "nothing logged" : "nothing planned"}`}
+      onClick={onPick}
+      className={cn(
+        ROW_GRID,
+        "h-9 w-full scroll-mt-20 scroll-mb-4 rounded-lg text-left outline-none transition-[background-color,opacity] duration-200 hover:bg-surface-2 focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:ring-inset",
+        on && "bg-surface-2",
+        filter !== null && minutes === 0 && "opacity-35"
+      )}
+    >
+      <span
         className={cn(
-          ROW_GRID,
-          "w-full rounded-xl px-3.5 py-1.5 text-left outline-none transition-colors group-data-reading/day:bg-foreground/4 hover:bg-foreground/4 focus-visible:ring-[3px] focus-visible:ring-ring",
-          open && "bg-foreground/5"
+          "flex items-center gap-1.5 text-[13px] whitespace-nowrap",
+          on || line.date === today ? "text-foreground" : "text-muted-foreground"
         )}
       >
-        <span className={cn("flex items-center gap-1.5 text-[13px] transition-colors group-hover/day:text-foreground group-data-reading/day:text-foreground",
-            isToday ? "text-foreground" : "text-muted-foreground"
-          )}>
-          {label}
-          {d.learned && <Lightbulb className="size-3 text-chart-3" aria-label="Has a note" />}
-        </span>
-        <span className={cn(BAR_CELL, "relative block h-6 overflow-hidden rounded-md bg-foreground/4")} aria-hidden>
-          {line.window && (
-            <span
-              className="absolute inset-y-0 rounded-[4px] bg-foreground/6"
-              style={{ left: `${pos(line.window.from, axis)}%`, width: `${span(line.window.from, line.window.to, axis)}%` }}
-            />
-          )}
-          {line.segments.map((s, i) => (
-            <span
-              key={i}
-              className={cn(
-                "history-bar absolute min-w-[2px] rounded-[3px] transition-[opacity,top,bottom] duration-200",
-                hot !== null && s.task === hot ? "inset-y-0.5" : "inset-y-[5px]",
-                hot !== null && s.task !== hot && "opacity-25",
-                segmentColor(s)
-              )}
-              style={{
-                left: `${pos(s.from, axis)}%`,
-                width: `${span(s.from, s.to, axis)}%`,
-                animationDelay: `${delay * 20}ms`,
-              }}
-            />
-          ))}
-          {nowMinute !== null && nowMinute >= axis.from && nowMinute <= axis.to && (
-            <span className="absolute -inset-y-0.5 w-0.5 rounded-full bg-foreground" style={{ left: `${pos(nowMinute, axis)}%` }} />
-          )}
-        </span>
-        <span className={cn(END_CELL, "flex items-center gap-2")}>
-          <span className="tabular text-[13px] text-foreground">{formatMaybe(d.actualMinutes, "0m")}</span>
-          <span className="h-1 w-9 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-            <span
-              className={cn("block h-full rounded-full", pct >= GOOD_DAY ? "bg-success" : "bg-brand")}
-              style={{ width: `${pct * 100}%` }}
-            />
-          </span>
-        </span>
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            id={detailId}
-            data-day-detail
-            className="overflow-hidden"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: duration.base, ease: ease.out }}
-          >
-            <DayDetail day={d} mode={mode} isToday={isToday} onOpenDay={onOpenDay} onPoint={setHot} />
-          </motion.div>
+        {label}
+        {line.day?.learned && <Lightbulb className="size-3 shrink-0 text-chart-3 @max-2xl:hidden" aria-label="Has a note" />}
+      </span>
+      <span
+        className="relative block h-[22px] rounded-md bg-foreground/4"
+        aria-hidden
+        onPointerOver={onPoint && ((e) => onPoint(taskUnder(e.target)))}
+        onPointerLeave={onPoint && (() => onPoint(null))}
+      >
+        {line.window && (
+          <span
+            className="absolute inset-y-0 rounded-md bg-foreground/6"
+            style={{ left: `${pos(line.window.from, axis)}%`, width: `${span(line.window.from, line.window.to, axis)}%` }}
+          />
         )}
-      </AnimatePresence>
-    </>
-  );
-}
-
-function DayDetail({
-  day,
-  mode,
-  isToday,
-  onOpenDay,
-  onPoint,
-}: {
-  day: TrackerDaySummary;
-  mode: DialMode;
-  isToday: boolean;
-  onOpenDay: () => void;
-  /** The task under the pointer, by its place in the day; null when it leaves. */
-  onPoint: (task: number | null) => void;
-}) {
-  // Each task at the time its first log started; tasks with no log go last.
-  const rows = day.tasks
-    .map((t, task) => {
-      const starts = t.logs.map((l) => minuteOfDay(l.loggedAt, day.date) - l.minutes);
-      return { ...t, task, at: starts.length > 0 ? Math.min(...starts) : null };
-    })
-    .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
-
-  return (
-    <div className="mx-3.5 mt-1 mb-3 rounded-xl border border-border bg-surface-2 px-3.5 py-3 sm:ml-[8.75rem]">
-      <ul className="space-y-0.5" onPointerLeave={() => onPoint(null)}>
-        {rows.map((t) => (
-          <li
-            key={t.task}
-            onPointerEnter={() => onPoint(t.logs.length > 0 || (t.actualMinutes ?? 0) > 0 ? t.task : null)}
-            className="-mx-1.5 rounded-md px-1.5 transition-colors hover:bg-surface-3 grid grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1 text-[13px] sm:grid-cols-[4.5rem_0.5rem_minmax(0,1fr)_4rem_4rem]"
-          >
-            <span className="tabular text-xs text-subtle-foreground">
-              {t.at === null ? "—" : formatClock(t.at, mode)}
-            </span>
-            <span className={cn("size-2 rounded-full", t.done ? "bg-success" : "bg-brand")} aria-label={t.done ? "Done" : "Open"} />
-            <span className={cn("min-w-0 truncate", t.done ? "text-foreground" : "text-muted-foreground")}>{t.title}</span>
-            <span className="tabular hidden text-right text-xs text-subtle-foreground sm:block">
-              {formatMaybe(t.estimateMinutes)}
-            </span>
-            <span className="tabular text-right text-foreground">{formatMaybe(t.actualMinutes)}</span>
-          </li>
+        {line.marks.map((m, i) => (
+          <span
+            key={i}
+            data-task={m.task}
+            className={cn(
+              "sweep-in absolute min-w-[3px] rounded-[4px] border-r border-background/40 bg-subtle-foreground bg-clip-padding transition-[opacity,top,bottom] duration-200",
+              hot === m.task ? "inset-y-px" : "inset-y-1",
+              ((filter !== null && m.skill !== filter) || (hot !== null && hot !== m.task)) && "opacity-20"
+            )}
+            style={
+              {
+                left: `${pos(m.from, axis)}%`,
+                width: `${span(m.from, m.to, axis)}%`,
+                backgroundColor: skills.get(m.skill)?.color ?? undefined,
+                "--at": `${(order * 0.03 + i * 0.02).toFixed(2)}s`,
+              } as React.CSSProperties
+            }
+          />
         ))}
-      </ul>
-      {day.learned && (
-        <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
-          <span className="text-chart-3">Learned</span> {day.learned}
-        </p>
-      )}
-      <Button variant="link" size="sm" className="mt-1 h-auto px-0 text-muted-foreground hover:text-foreground" onClick={onOpenDay}>
-        Open {isToday ? "today" : weekday(day.date, "long")}
-      </Button>
-    </div>
+        {nowMinute !== null && nowMinute >= axis.from && nowMinute <= axis.to && (
+          <span className="absolute -inset-y-[3px] w-0.5 rounded-full bg-foreground" style={{ left: `${pos(nowMinute, axis)}%` }} />
+        )}
+      </span>
+      <span className={cn("tabular justify-self-end text-[13px] whitespace-nowrap", minutes > 0 ? "text-foreground" : "text-subtle-foreground")}>
+        {total}
+      </span>
+    </button>
   );
 }
 
-/* -------------------------------------------------------------------------- */
-/* Data                                                                       */
-/* -------------------------------------------------------------------------- */
-
-const target = (d: TrackerDaySummary) => d.availableMinutes ?? d.plannedMinutes;
-
-function buildHistory(days: TrackerDaySummary[], today: string) {
-  const byDate = new Map(days.map((d) => [d.date, d]));
-  const planned = days.filter((d) => d.date <= today && d.total > 0).map((d) => d.date).sort();
-  if (planned.length === 0) return { weeks: [] as Week[], lines: new Map<string, DayLine>(), axis: makeAxis(7 * 60, 22 * 60), usual: null };
-
-  // Every day from the first planned one to today, newest first.
-  const lines: DayLine[] = [];
-  for (let date = today; date >= planned[0]; date = shiftDate(date, -1)) {
-    const day = byDate.get(date) ?? null;
-    if (!day) {
-      lines.push({ date, day, segments: [], window: null });
-      continue;
-    }
-    const start = day.availableFrom ?? DEFAULT_WINDOW_START;
-    const segments = buildClockSegments(day.tasks, start, day.availableMinutes, { dayDate: date, nowMinute: null }).filter(
-      (s) => s.kind === "logged"
-    );
-    const window = day.availableMinutes ? { from: start, to: start + day.availableMinutes } : null;
-    lines.push({ date, day, segments, window });
-  }
-
-  const weeks: Week[] = [];
-  for (const l of lines) {
-    const monday = mondayOf(l.date);
-    const last = weeks.at(-1);
-    if (last?.monday === monday) last.days.push(l);
-    else weeks.push({ monday, days: [l] });
-  }
-
-  // One axis for every row: the hours anything happened in, whole hours, at least 6h.
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const l of lines) {
-    for (const s of l.segments) {
-      lo = Math.min(lo, s.from);
-      hi = Math.max(hi, s.to);
-    }
-    if (l.window) {
-      lo = Math.min(lo, l.window.from);
-      hi = Math.max(hi, l.window.to);
-    }
-  }
-  if (!Number.isFinite(lo)) {
-    lo = 7 * 60;
-    hi = 22 * 60;
-  }
-  lo = Math.max(0, Math.floor(lo / 60) * 60);
-  hi = Math.min(1440, Math.ceil(hi / 60) * 60);
-  if (hi - lo < 360) hi = Math.min(1440, lo + 360);
-  const axis = makeAxis(lo, hi);
-
-  // A usual day: logged minutes per half hour over the last two weeks.
-  const binCount = Math.ceil((axis.to - axis.from) / USUAL_BIN);
-  const bins = new Array<number>(binCount).fill(0);
-  const since = shiftDate(today, -(USUAL_DAYS - 1));
-  for (const l of lines) {
-    if (l.date < since) continue;
-    for (const s of l.segments) {
-      for (let b = 0; b < binCount; b++) {
-        const from = axis.from + b * USUAL_BIN;
-        bins[b] += Math.max(0, Math.min(s.to, from + USUAL_BIN) - Math.max(s.from, from));
-      }
-    }
-  }
-  const max = Math.max(...bins);
-  let usual: UsualDay | null = null;
-  if (max > 0) {
-    // The three hours with the most logged time.
-    const width = 180 / USUAL_BIN;
-    let best = 0;
-    let bestAt = 0;
-    for (let b = 0; b + width <= binCount; b++) {
-      const sum = bins.slice(b, b + width).reduce((a, v) => a + v, 0);
-      if (sum > best) {
-        best = sum;
-        bestAt = b;
-      }
-    }
-    const worked = lines.flatMap((l) => (l.date >= since && l.date < today && l.day?.actualMinutes ? [l.day.actualMinutes] : []));
-    usual = {
-      bins: bins.map((v) => v / max),
-      peakFrom: axis.from + bestAt * USUAL_BIN,
-      minutes: worked.length > 0 ? worked.reduce((a, v) => a + v, 0) / worked.length : null,
-    };
-  }
-
-  return { weeks, lines: new Map(lines.map((l) => [l.date, l])), axis, usual };
+function taskUnder(target: EventTarget): number | null {
+  const task = (target as HTMLElement).dataset.task;
+  return task === undefined ? null : Number(task);
 }
-
-function makeAxis(from: number, to: number): Axis {
-  const step = to - from > 12 * 60 ? 180 : 120;
-  const ticks: number[] = [];
-  for (let t = from; t <= to; t += step) ticks.push(t);
-  return { from, to, ticks };
-}
-
-const weekday = (key: string, style: "short" | "long") =>
-  new Date(`${key}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: style, timeZone: "UTC" });
-
-const dayMonth = (key: string) =>
-  new Date(`${key}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });

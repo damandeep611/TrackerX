@@ -2,25 +2,32 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PageHeader, PageShell } from "@/components/ui/page";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { useDialMode } from "@/hooks/useDialMode";
 import { useSettings, useUpdateSettings } from "@/hooks/useSettings";
 import { formatClock } from "@/lib/day-clock";
-import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
+import type { HoursWindow } from "@/lib/usual-hours";
 import type { SettingsPatch, UserSettings } from "@/types/settings";
-import { MAX_AVAILABLE_MINUTES } from "@/types/tracker";
-import { LookSection } from "./LookSection";
+import { LookRows } from "./LookSection";
 import { Row, Section } from "./parts";
+import { SectionNav } from "./SectionNav";
+import { UsualHours } from "./UsualHours";
 
 const CLOCKS = [
   { value: "12h", label: "12 hour" },
   { value: "24h", label: "24 hour" },
 ] as const;
+
+const SECTIONS = [
+  { id: "look", title: "Look", text: "Theme, color and how strong the fills are." },
+  { id: "your-day", title: "Your day", text: "The window new days start with." },
+  { id: "on-today", title: "On Today", text: "What shows on the day page." },
+  { id: "around-the-app", title: "Around the app", text: "The sidebar and how times read." },
+] as const;
+const [LOOK, YOUR_DAY, ON_TODAY, AROUND] = SECTIONS;
 
 /** /dashboard/settings on the saved settings. */
 export function SettingsPage() {
@@ -35,145 +42,86 @@ export function SettingsView({
   onChange: (patch: SettingsPatch) => void;
 }) {
   const [clock, setClock] = useDialMode();
+  const [draft, setDraft] = useState<HoursWindow | null>(null);
+  const hours = { from: settings.usualFrom, minutes: settings.usualMinutes };
+  const { from, minutes } = draft ?? hours;
+  const time = (m: number) => <span className="tabular font-medium text-foreground">{formatClock(m, clock)}</span>;
+  const toggle = (id: string, key: "usualHoursOn" | "showStartTimes" | "showNote" | "showSandboxes") => (
+    <Switch aria-labelledby={id} checked={settings[key]} onCheckedChange={(on) => onChange({ [key]: on })} />
+  );
 
   return (
-    <PageShell width="narrow">
+    <PageShell className="@container">
       <PageHeader title="Settings" description="Changes save as you make them." />
 
-      <LookSection settings={settings} onChange={onChange} />
+      <div className="grid items-start gap-10 @3xl:grid-cols-[11.5rem_minmax(0,47rem)]">
+        <SectionNav sections={SECTIONS} />
 
-      <Section title="Your day">
-        <Row
-          title="Usual hours"
-          text={
-            settings.usualHoursOn
-              ? "Every new day starts with these hours. You can still change a single day on Today."
-              : "Off: each day starts without a window, and you set one on Today when you want it."
-          }
-          control={(id) => (
-            <Switch aria-labelledby={id} checked={settings.usualHoursOn} onCheckedChange={(usualHoursOn) => onChange({ usualHoursOn })} />
-          )}
-        >
-          <AnimatePresence initial={false}>
-            {settings.usualHoursOn && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.25, ease: ease.out }}
-                className="-mx-1 overflow-hidden px-1"
-              >
-                <HoursFields
-                  // Remounts when the saved hours change, so the fields follow them.
-                  key={`${settings.usualFrom}-${settings.usualMinutes}`}
-                  from={settings.usualFrom}
-                  minutes={settings.usualMinutes}
-                  onSave={(usualFrom, usualMinutes) => onChange({ usualFrom, usualMinutes })}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </Row>
-      </Section>
+        {/* Room below, so the last sections can reach the top too. */}
+        <div className="space-y-10 @3xl:pb-[30vh]">
+          <Section {...LOOK}>
+            <LookRows settings={settings} onChange={onChange} />
+          </Section>
 
-      <Section title="On Today">
-        <Row
-          title="Start times"
-          text="Shows when you'd get to each task, counting from now. Off, tasks are just numbered."
-          control={(id) => (
-            <Switch aria-labelledby={id} checked={settings.showStartTimes} onCheckedChange={(showStartTimes) => onChange({ showStartTimes })} />
-          )}
-        />
-        <Row
-          title="Note to self"
-          text="The line under the day's name. Turning it off keeps what you wrote."
-          control={(id) => (
-            <Switch aria-labelledby={id} checked={settings.showNote} onCheckedChange={(showNote) => onChange({ showNote })} />
-          )}
-        />
-      </Section>
+          <Section {...YOUR_DAY}>
+            <Row
+              title="Usual hours"
+              text={
+                settings.usualHoursOn ? (
+                  <>
+                    New days start {time(from)} to {time(from + minutes)}. You can change any single day on Today.
+                  </>
+                ) : (
+                  "Off. Each day starts without a window."
+                )
+              }
+              control={(id) => toggle(id, "usualHoursOn")}
+            >
+              <AnimatePresence initial={false}>
+                {settings.usualHoursOn && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.25, ease: ease.out }}
+                    className="-m-1 overflow-hidden p-1"
+                  >
+                    <UsualHours
+                      value={hours}
+                      draft={draft}
+                      clock={clock}
+                      onDraft={setDraft}
+                      onSave={(w) => onChange({ usualFrom: w.from, usualMinutes: w.minutes })}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </Row>
+          </Section>
 
-      <Section title="Around the app">
-        <Row
-          title="Sandboxes"
-          text="Off hides them from the sidebar, search and the New menu. Your sandboxes and their hours stay saved."
-          control={(id) => (
-            <Switch aria-labelledby={id} checked={settings.showSandboxes} onCheckedChange={(showSandboxes) => onChange({ showSandboxes })} />
-          )}
-        />
-        <Row
-          title="Clock"
-          text="For times and the dial. A day longer than 12 hours always uses the 24 hour dial."
-          control={() => <Segmented label="Clock" options={CLOCKS} value={clock} onChange={setClock} className="bg-surface-3 dark:bg-card" />}
-        />
-      </Section>
+          <Section {...ON_TODAY}>
+            <Row
+              title="Start times"
+              text="Shows when you'd get to each task, counting from now. Off, tasks are just numbered."
+              control={(id) => toggle(id, "showStartTimes")}
+            />
+            <Row title="Note to self" text="The line under the day's name. Turning it off keeps what you wrote." control={(id) => toggle(id, "showNote")} />
+          </Section>
+
+          <Section {...AROUND}>
+            <Row
+              title="Sandboxes"
+              text="Off hides them from the sidebar, search and the New menu. Your sandboxes and their hours stay saved."
+              control={(id) => toggle(id, "showSandboxes")}
+            />
+            <Row
+              title="Clock"
+              text="For times and the dial. A day longer than 12 hours always uses the 24 hour dial."
+              control={() => <Segmented label="Clock" options={CLOCKS} value={clock} onChange={setClock} />}
+            />
+          </Section>
+        </div>
+      </div>
     </PageShell>
-  );
-}
-
-const toMinutes = (value: string) => {
-  const m = /^(\d{2}):(\d{2})/.exec(value);
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
-};
-
-/** From / to, saved when both fields are left with a valid pair. An end before the start means the next morning. */
-function HoursFields({
-  from,
-  minutes,
-  onSave,
-}: {
-  from: number;
-  minutes: number;
-  onSave: (from: number, minutes: number) => void;
-}) {
-  const [start, setStart] = useState(() => formatClock(from));
-  const [end, setEnd] = useState(() => formatClock(from + minutes));
-  const a = toMinutes(start);
-  const b = toMinutes(end);
-  const length = a === null || b === null ? null : (b - a + 1440) % 1440;
-  const error =
-    length === null
-      ? "Enter both times."
-      : length === 0
-        ? "Start and end can't be the same."
-        : length > MAX_AVAILABLE_MINUTES
-          ? `That's ${formatDuration(length)}. A day can be up to ${formatDuration(MAX_AVAILABLE_MINUTES)}.`
-          : null;
-  const save = () => {
-    if (error || a === null || length === null || (a === from && length === minutes)) return;
-    onSave(a, length);
-  };
-  const field = (id: string, label: string, value: string, set: (v: string) => void) => (
-    <div className="grid gap-1.5">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">
-        {label}
-      </Label>
-      <Input
-        id={id}
-        type="time"
-        step={300}
-        value={value}
-        onChange={(e) => set(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        aria-invalid={!!error || undefined}
-        aria-describedby="usual-hours-note"
-        className="tabular w-32"
-      />
-    </div>
-  );
-  return (
-    <div
-      className="flex flex-wrap items-end gap-x-3 gap-y-2 pt-3 pb-1"
-      onBlur={(e) => {
-        // Moving from one field to the other isn't done yet.
-        if (!e.currentTarget.contains(e.relatedTarget)) save();
-      }}
-    >
-      {field("usual-from", "From", start, setStart)}
-      {field("usual-to", "To", end, setEnd)}
-      <p id="usual-hours-note" aria-live="polite" className={error ? "pb-2 text-[13px] text-danger" : "pb-2 text-[13px] text-muted-foreground"}>
-        {error ?? `${formatDuration(length!)} a day${b! < a! ? ", ending the next morning" : ""}`}
-      </p>
-    </div>
   );
 }

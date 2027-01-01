@@ -23,6 +23,7 @@ import { AddSkillDialog } from "@/components/dashboard/skillcardComponents/add-s
 import { useHydrated } from "@/hooks/useHydrated";
 import { useLocalStorageBoolean } from "@/hooks/useLocalStorageState";
 import { useSandboxes } from "@/hooks/useSandbox";
+import { sandboxColors } from "@/lib/sandbox-stack";
 import { useSettings } from "@/hooks/useSettings";
 import { useSkillCards } from "@/hooks/useSkills";
 import { useTodayOpenTasks } from "@/hooks/useTracker";
@@ -177,6 +178,7 @@ function SkillsNav(props: NavProps) {
 function SandboxesNav(props: NavProps) {
   const pathname = usePathname();
   const sandboxes = useSandboxes().data?.sandboxes ?? [];
+  const colors = sandboxColors(sandboxes);
   const hrefOf = (id: string) => `/dashboard/sandbox/${id}`;
   const shown = sandboxes.filter((s, i) => i < SANDBOXES_SHOWN || pathname === hrefOf(s.id));
   const listActive = isNavActive(pathname, null, sandboxesNav.key);
@@ -188,7 +190,7 @@ function SandboxesNav(props: NavProps) {
           key={s.id}
           href={hrefOf(s.id)}
           title={s.name}
-          leading={<IconBadge icon={s.icon} hints={[s.name]} size="sm" className={BADGE} />}
+          leading={<IconBadge icon={s.icon} hints={[s.name]} color={colors[s.id]} size="sm" className={BADGE} />}
           trailing={formatHours(s.totalMinutes)}
           isActive={pathname === hrefOf(s.id)}
           {...props}

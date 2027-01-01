@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, sql, type SQL } from "drizzle-orm";
 import type { SkillLinkedTime, SkillSession, SkillSessions } from "@/types/skillDashboardTypes";
 import { db } from "@/db/drizzle";
 import { skillTask, timeLog, trackerDays, trackerTasks } from "@/db/schema/schema";
@@ -11,26 +11,34 @@ import { getUserToday } from "@/lib/user-today";
 import { parseInput, zId } from "@/lib/validation";
 import {
   buildProjectInsights,
-  INSIGHTS_WINDOW_DAYS,
+  dateKey,
+  HISTORY_WEEKS,
   lastNDays,
+  type SkillHistory,
   type SkillInsights,
 } from "@/lib/insights";
+import { recentPace } from "@/lib/forecast";
 
 /** Today tasks with logged time that count toward the skill (join tracker_days for the owner check). */
 const linkedTo = (skillId: string, userId: string) =>
   and(eq(trackerTasks.skillId, skillId), eq(trackerDays.userId, userId), gt(trackerTasks.actualMinutes, 0));
 
-/** Trend, streak, consistency and totals for one skill (2 queries in parallel). */
-export async function getSkillInsights(skillId: string): Promise<SkillInsights> {
+/** Trend, streak and totals for one skill, and the last 13 weeks by task for the forecast chart (4 queries in parallel). */
+export async function getSkillInsights(skillId: string): Promise<SkillInsights & SkillHistory> {
   const userId = await requireUser();
   skillId = parseInput(zId, skillId);
   if (!(await getOwnedSkill(skillId, userId))) throw new NotFoundError("Skill");
 
   const today = await getUserToday();
-  const keys = lastNDays(INSIGHTS_WINDOW_DAYS, today);
+  const todayKey = dateKey(today);
+  const keys = lastNDays(HISTORY_WEEKS * 7, today);
   const time = skillTime(userId, skillId);
+  /** The day, or "before" for anything older than the chart. */
+  const bucket = (day: SQL) => sql<string>`case when ${day} < ${sql.raw(`'${keys[0]}'`)} then 'before' else ${day} end`;
+  const ownDay = bucket(sql`to_char(${timeLog.logged_date}, 'YYYY-MM-DD')`);
+  const linkedDay = bucket(sql`to_char(${trackerDays.date}, 'YYYY-MM-DD')`);
 
-  const [daily, [totals]] = await Promise.all([
+  const [daily, [totals], own, linked] = await Promise.all([
     db
       .select({ day: time.day, minutes: sql<number>`sum(${time.minutes})`.mapWith(Number) })
       .from(time)
@@ -42,10 +50,57 @@ export async function getSkillInsights(skillId: string): Promise<SkillInsights> 
         last: sql<string | null>`max(${time.day})`,
       })
       .from(time),
+    db
+      .select({
+        id: skillTask.id,
+        title: skillTask.title,
+        tags: skillTask.tags,
+        day: ownDay,
+        minutes: sql<number>`sum(${timeLog.minutes})`.mapWith(Number),
+      })
+      .from(timeLog)
+      .innerJoin(skillTask, eq(skillTask.id, timeLog.task_id))
+      .where(and(eq(timeLog.skill_id, skillId), eq(timeLog.user_id, userId)))
+      .groupBy(skillTask.id, ownDay),
+    db
+      .select({
+        title: trackerTasks.title,
+        tag: trackerTasks.skillTag,
+        day: linkedDay,
+        minutes: sql<number>`sum(${trackerTasks.actualMinutes})`.mapWith(Number),
+      })
+      .from(trackerTasks)
+      .innerJoin(trackerDays, eq(trackerDays.id, trackerTasks.dayId))
+      .where(linkedTo(skillId, userId))
+      .groupBy(trackerTasks.title, trackerTasks.skillTag, linkedDay),
   ]);
 
-  const byDay = new Map(daily.map((r) => [r.day, r.minutes]));
-  return buildProjectInsights(byDay, totals, today);
+  // Time dated after today (logged in another time zone) counts as today's, so every part adds up to the total.
+  const byDay = new Map<string, number>();
+  for (const r of daily) {
+    const day = r.day > todayKey ? todayKey : r.day;
+    byDay.set(day, (byDay.get(day) ?? 0) + r.minutes);
+  }
+  const weekOf = new Map(keys.map((k, i) => [k, Math.floor(i / 7)]));
+  const parts = new Map<string, SkillHistory["parts"][number]>();
+  const add = (key: string, title: string, tags: string[], day: string, minutes: number) => {
+    const part = parts.get(key) ?? { title, tags, before: 0, weeks: Array<number>(HISTORY_WEEKS).fill(0) };
+    if (day === "before") part.before += minutes;
+    else part.weeks[weekOf.get(day) ?? HISTORY_WEEKS - 1] += minutes;
+    parts.set(key, part);
+  };
+  for (const r of own) add(r.id, r.title, r.tags ?? [], r.day, r.minutes);
+  for (const r of linked) add(JSON.stringify([r.title, r.tag]), r.title, r.tag ? [r.tag] : [], r.day, r.minutes);
+
+  return {
+    ...buildProjectInsights(byDay, totals, today),
+    weeks: Array.from({ length: HISTORY_WEEKS }, (_, i) => {
+      const days = keys.slice(i * 7, i * 7 + 7);
+      return { start: days[0], end: days[6], minutes: days.reduce((a, d) => a + (byDay.get(d) ?? 0), 0) };
+    }),
+    parts: [...parts.values()],
+    pace: recentPace(byDay, todayKey),
+  };
 }
 
 /** Most sessions the skill page's Sessions tab loads (newest first). */

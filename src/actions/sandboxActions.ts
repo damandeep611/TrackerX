@@ -1,13 +1,14 @@
 "use server";
 
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/drizzle";
 import { sandboxes, sandboxLogs, sandboxMilestones } from "@/db/schema/schema";
+import { recentPace } from "@/lib/forecast";
 import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { assertSandboxOwner, NotFoundError } from "@/lib/ownership";
-import { buildProjectInsights, INSIGHTS_WINDOW_DAYS, lastNDays } from "@/lib/insights";
+import { buildProjectInsights, dateKey, INSIGHTS_WINDOW_DAYS, lastNDays } from "@/lib/insights";
 import { getUserToday } from "@/lib/user-today";
 import {
   parseInput,
@@ -25,7 +26,7 @@ import {
   type NewSandboxLog,
   type SandboxLog,
   type SandboxOverview,
-  type SandboxRuler,
+  type SandboxShelfItem,
   type SandboxSummary,
 } from "@/types/sandbox";
 
@@ -61,66 +62,62 @@ const sandboxInput = z.object({
   icon: zIcon.optional(),
 });
 
-/** Every sandbox of the user with total time and 14 days of activity (2 grouped queries). */
+/** Every sandbox of the user with its total time and last day. */
 export async function getSandboxes(): Promise<{ today: string; sandboxes: SandboxSummary[] }> {
   const userId = await requireUser();
-  const keys = lastNDays(14, await getUserToday());
+  const today = dateKey(await getUserToday());
+  const rows = await db
+    .select({
+      id: sandboxes.id,
+      name: sandboxes.name,
+      targetHours: sandboxes.targetHours,
+      icon: sandboxes.icon,
+      createdAt: sandboxes.createdAt,
+      totalMinutes: minutesSum,
+      lastLogged: lastDay,
+    })
+    .from(sandboxes)
+    .leftJoin(sandboxLogs, eq(sandboxLogs.sandboxId, sandboxes.id))
+    .where(eq(sandboxes.userId, userId))
+    .groupBy(sandboxes.id)
+    .orderBy(desc(sandboxes.createdAt));
+  return { today, sandboxes: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+}
 
-  const [rows, daily] = await Promise.all([
-    db
-      .select({
-        id: sandboxes.id,
-        name: sandboxes.name,
-        targetHours: sandboxes.targetHours,
-        icon: sandboxes.icon,
-        createdAt: sandboxes.createdAt,
-        totalMinutes: minutesSum,
-        lastLogged: lastDay,
-      })
-      .from(sandboxes)
-      .leftJoin(sandboxLogs, eq(sandboxLogs.sandboxId, sandboxes.id))
-      .where(eq(sandboxes.userId, userId))
-      .groupBy(sandboxes.id)
-      .orderBy(desc(sandboxes.createdAt)),
+/** Sessions listed on an open sandbox of the shelf. */
+const SHELF_SESSIONS = 4;
+/** Enough days for `recentPace`: 4 weeks, and the longest gap a run can have before them. */
+const PACE_WINDOW_DAYS = 40;
+
+/** What the list page shows besides the totals: each sandbox's last sessions, named milestones and pace. */
+export async function getSandboxShelf(): Promise<Record<string, SandboxShelfItem>> {
+  const userId = await requireUser();
+  const mine = eq(sandboxes.userId, userId);
+  const keys = lastNDays(PACE_WINDOW_DAYS, await getUserToday());
+  const ranked = db
+    .select({
+      sandboxId: sandboxLogs.sandboxId,
+      title: sandboxLogs.title,
+      minutes: sandboxLogs.minutes,
+      date: day.as("date"),
+      rank: sql<number>`row_number() over (partition by ${sandboxLogs.sandboxId} order by ${sandboxLogs.loggedDate} desc, ${sandboxLogs.createdAt} desc)`
+        .mapWith(Number)
+        .as("rank"),
+    })
+    .from(sandboxLogs)
+    .innerJoin(sandboxes, eq(sandboxLogs.sandboxId, sandboxes.id))
+    .where(mine)
+    .as("ranked");
+
+  const [ids, recent, daily, milestones] = await Promise.all([
+    db.select({ id: sandboxes.id }).from(sandboxes).where(mine),
+    db.select().from(ranked).where(lte(ranked.rank, SHELF_SESSIONS)).orderBy(ranked.rank),
     db
       .select({ sandboxId: sandboxLogs.sandboxId, day, minutes: minutesSum })
       .from(sandboxLogs)
       .innerJoin(sandboxes, eq(sandboxLogs.sandboxId, sandboxes.id))
-      .where(and(eq(sandboxes.userId, userId), gte(sandboxLogs.loggedDate, startOf(keys[0]))))
+      .where(and(mine, gte(sandboxLogs.loggedDate, startOf(keys[0]))))
       .groupBy(sandboxLogs.sandboxId, day),
-  ]);
-
-  const byKey = new Map(daily.map((r) => [`${r.sandboxId}|${r.day}`, r.minutes]));
-  return {
-    today: keys.at(-1)!,
-    sandboxes: rows.map((r) => {
-      const daily14 = keys.map((k) => byKey.get(`${r.id}|${k}`) ?? 0);
-      return {
-        ...r,
-        createdAt: r.createdAt.toISOString(),
-        daily14,
-        minutes7d: daily14.slice(-7).reduce((a, b) => a + b, 0),
-      };
-    }),
-  };
-}
-
-/** Newest sessions the list page draws, over all sandboxes; older time shows as one block. */
-const RULER_LOG_LIMIT = 4000;
-
-/** Every sandbox's sessions and named milestones, for the rulers on the list page. */
-export async function getSandboxRulers(): Promise<Record<string, SandboxRuler>> {
-  const userId = await requireUser();
-  const mine = eq(sandboxes.userId, userId);
-  const [ids, logs, milestones] = await Promise.all([
-    db.select({ id: sandboxes.id }).from(sandboxes).where(mine),
-    db
-      .select({ sandboxId: sandboxLogs.sandboxId, day, minutes: sandboxLogs.minutes })
-      .from(sandboxLogs)
-      .innerJoin(sandboxes, eq(sandboxLogs.sandboxId, sandboxes.id))
-      .where(mine)
-      .orderBy(desc(sandboxLogs.loggedDate), desc(sandboxLogs.createdAt))
-      .limit(RULER_LOG_LIMIT),
     db
       .select({
         sandboxId: sandboxMilestones.sandboxId,
@@ -133,12 +130,16 @@ export async function getSandboxRulers(): Promise<Record<string, SandboxRuler>> 
       .orderBy(sandboxMilestones.hourMark),
   ]);
 
-  const rulers: Record<string, SandboxRuler> = Object.fromEntries(
-    ids.map(({ id }) => [id, { sessions: [], milestones: [] }])
+  return Object.fromEntries(
+    ids.map(({ id }) => [
+      id,
+      {
+        recent: recent.filter((l) => l.sandboxId === id).map(({ title, minutes, date }) => ({ title, minutes, date })),
+        milestones: milestones.filter((m) => m.sandboxId === id).map(({ hourMark, label }) => ({ hourMark, label })),
+        weeklyMinutes: recentPace(new Map(daily.filter((d) => d.sandboxId === id).map((d) => [d.day, d.minutes])), keys.at(-1)!).weeklyMinutes,
+      },
+    ])
   );
-  for (const l of logs.reverse()) rulers[l.sandboxId]?.sessions.push([l.day, l.minutes]);
-  for (const { sandboxId, ...m } of milestones) rulers[sandboxId]?.milestones.push(m);
-  return rulers;
 }
 
 export async function createSandbox(data: {
@@ -166,8 +167,6 @@ export async function createSandbox(data: {
       icon: row.icon,
       createdAt: row.createdAt.toISOString(),
       totalMinutes: 0,
-      minutes7d: 0,
-      daily14: Array(14).fill(0),
       lastLogged: null,
     },
   };

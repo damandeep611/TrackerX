@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
-import { AlertCircle, ListTodo } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, Well } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -14,47 +14,40 @@ import { useSkillSessions } from "@/hooks/useSkillPage";
 import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
 import { formatShortDate } from "@/lib/tracker";
-import type { SkillSession, SkillTask, TaskStatus } from "@/types/skillDashboardTypes";
+import { cn } from "@/lib/utils";
+import type { SkillSession, SkillTask } from "@/types/skillDashboardTypes";
 import { QuickAddTask } from "./QuickAddTask";
 import { TaskList } from "./TaskList";
 
-type WorkTab = TaskStatus | "sessions";
-
-const STATUS_TABS: { id: TaskStatus; label: string }[] = [
-  { id: "in_progress", label: "Doing" },
-  { id: "todo", label: "To do" },
-  { id: "done", label: "Done" },
-];
-
-const TAB_ORDER: WorkTab[] = ["in_progress", "todo", "done", "sessions"];
+type WorkTab = "tasks" | "sessions";
 
 /** Sessions shown at first, and added by "Show older sessions". */
 const SESSIONS_PAGE = 20;
 
 /**
- * The skill's work in one card: pill tabs Doing / To do / Done (the task lists)
- * and Sessions (every time entry, newest first), the add row at the foot. The
- * pill slides to the open tab and its list comes in from that side.
+ * The skill's work in one card: every task in one list (`TaskList`), and Sessions
+ * (every time entry, newest first) behind the second tab. The pill slides to the
+ * open tab and its list comes in from that side.
  */
 export function SkillWorkTabs({
   skillId,
   tasks,
   tasksState,
+  tagColor,
 }: {
   skillId: string;
   tasks: SkillTask[];
   tasksState: { pending: boolean; error: boolean; retry: () => void };
+  tagColor: (tag: string) => string;
 }) {
-  const [tab, setTab] = useState<WorkTab | null>(null);
+  const [tab, setTab] = useState<WorkTab>("tasks");
   /** Where the next list comes in from; 0 = no move, for the first one. */
   const [from, setFrom] = useState(0);
-  // Until a tab is picked: Doing if anything is in progress, else To do.
-  const active: WorkTab = tab ?? (tasks.some((t) => t.status === "in_progress") ? "in_progress" : "todo");
-  const sessionsQuery = useSkillSessions(skillId, active === "sessions");
+  const sessionsQuery = useSkillSessions(skillId, tab === "sessions");
   const sessions = sessionsQuery.data;
 
   const open = (next: WorkTab) => {
-    setFrom(TAB_ORDER.indexOf(next) > TAB_ORDER.indexOf(active) ? 18 : -18);
+    setFrom(next === "sessions" ? 18 : -18);
     setTab(next);
   };
   const slideIn = (content: ReactNode) => (
@@ -67,60 +60,46 @@ export function SkillWorkTabs({
     </motion.div>
   );
 
-  const of = (s: TaskStatus) => tasks.filter((t) => t.status === s);
-  const minutesOf = (s: TaskStatus) => of(s).reduce((a, t) => a + t.minutes, 0);
   const hint =
-    active === "sessions"
-      ? sessions && sessions.count > 0
-        ? `${sessions.count} sessions, average ${formatDuration(Math.round(sessions.minutes / sessions.count))}`
-        : null
-      : minutesOf(active) > 0
-        ? `${formatDuration(minutesOf(active))} logged`
-        : null;
-
-  const body = (content: ReactNode) =>
-    tasksState.error ? (
-      <LoadError what="tasks" onRetry={tasksState.retry} />
-    ) : tasksState.pending ? (
-      <Skeleton className="h-48 rounded-xl" />
-    ) : tasks.length === 0 ? (
-      <EmptyState
-        compact
-        icon={<ListTodo />}
-        title="No tasks yet"
-        description="Add what you're working on below, then log time on it as you go."
-        className="border-none bg-transparent"
-      />
-    ) : (
-      content
-    );
+    tab === "tasks"
+      ? tasks.some((t) => t.minutes > 0) && "Point at a task to see its hours in the chart"
+      : sessions && sessions.count > 0 && `Average ${formatDuration(Math.round(sessions.minutes / sessions.count))}`;
 
   return (
     <Card>
-      <Tabs value={active} onValueChange={(v) => open(v as WorkTab)} className="gap-1.5">
+      <Tabs value={tab} onValueChange={(v) => open(v as WorkTab)} className="gap-1.5">
         <div className="flex flex-wrap items-center gap-2 px-1 pt-1">
           <TabsList glide aria-label="Tasks and sessions">
-            {STATUS_TABS.map((t) => (
-              <TabsTrigger key={t.id} value={t.id}>
-                {t.label}
-                <RollingText value={String(of(t.id).length)} className="tabular font-normal text-muted-foreground" />
-              </TabsTrigger>
-            ))}
+            <TabsTrigger value="tasks">
+              Tasks
+              <RollingText value={String(tasks.filter((t) => t.status !== "done").length)} className="tabular font-normal text-muted-foreground" />
+            </TabsTrigger>
             <TabsTrigger value="sessions">
               Sessions
-              {sessions && (
-                <RollingText value={String(sessions.count)} className="tabular font-normal text-muted-foreground" />
-              )}
+              {sessions && <RollingText value={String(sessions.count)} className="tabular font-normal text-muted-foreground" />}
             </TabsTrigger>
           </TabsList>
-          {hint && <span className="ml-auto pr-2 text-xs text-subtle-foreground">{hint}</span>}
+          {hint && <span className={cn("ml-auto pr-2 text-xs text-subtle-foreground", tab === "tasks" && "hidden [@media(hover:hover)]:sm:inline")}>{hint}</span>}
         </div>
 
-        {STATUS_TABS.map((t) => (
-          <TabsContent key={t.id} value={t.id}>
-            <Well className="p-1.5">{slideIn(body(<TaskList skillId={skillId} tasks={tasks} status={t.id} />))}</Well>
-          </TabsContent>
-        ))}
+        <TabsContent value="tasks">
+          <Well className="p-1.5">
+            {slideIn(
+              tasksState.error ? (
+                <LoadError what="tasks" onRetry={tasksState.retry} />
+              ) : tasksState.pending ? (
+                <Skeleton className="h-48 rounded-xl" />
+              ) : (
+                <TaskList skillId={skillId} tasks={tasks} tagColor={tagColor}>
+                  <QuickAddTask
+                    skillId={skillId}
+                    className="border-transparent bg-transparent shadow-none focus-within:border-border"
+                  />
+                </TaskList>
+              )
+            )}
+          </Well>
+        </TabsContent>
         <TabsContent value="sessions">
           <Well className="p-1.5">
             {slideIn(
@@ -135,11 +114,6 @@ export function SkillWorkTabs({
           </Well>
         </TabsContent>
       </Tabs>
-
-      <QuickAddTask
-        skillId={skillId}
-        className="border-transparent bg-transparent shadow-none focus-within:border-border"
-      />
     </Card>
   );
 }

@@ -8,7 +8,7 @@ import {
   getSandboxes,
   getSandboxLogs,
   getSandboxOverview,
-  getSandboxRulers,
+  getSandboxShelf,
   logSandboxSession,
   restoreSandboxLog,
   setMilestoneLabel,
@@ -17,10 +17,11 @@ import {
 import { localDateKey } from "@/lib/duration";
 import { unwrap } from "@/lib/action-result";
 import { queryKeys } from "@/lib/query-keys";
+import { sandboxColors } from "@/lib/sandbox-stack";
 import type {
   SandboxLog,
   SandboxOverview,
-  SandboxRuler,
+  SandboxShelfItem,
   SandboxSummary,
 } from "@/types/sandbox";
 
@@ -41,9 +42,15 @@ export function useSandboxes() {
   return useQuery({ queryKey: queryKeys.sandboxes.list(), queryFn: () => getSandboxes() });
 }
 
-/** Sessions + milestones of every sandbox (the list page's rulers). */
-export function useSandboxRulers() {
-  return useQuery({ queryKey: queryKeys.sandboxes.rulers(), queryFn: () => getSandboxRulers() });
+/** Last sessions, milestones and pace of every sandbox (the list page). */
+export function useSandboxShelf() {
+  return useQuery({ queryKey: queryKeys.sandboxes.shelf(), queryFn: () => getSandboxShelf() });
+}
+
+/** A sandbox's colour (see `sandboxColors`); the app color until the list is there. */
+export function useSandboxColor(id: string): string {
+  const list = useSandboxes().data?.sandboxes ?? [];
+  return sandboxColors(list)[id] ?? "var(--brand-fill)";
 }
 
 export function useSandboxOverview(id: string) {
@@ -69,38 +76,33 @@ function restore(qc: QueryClient, snap?: Snapshot) {
 }
 
 /** Add `delta` minutes to the sandbox's totals wherever they're cached. */
-function bumpMinutes(qc: QueryClient, sandboxId: string, delta: number, date: string) {
+function bumpMinutes(qc: QueryClient, sandboxId: string, delta: number, { date, title }: Pick<SandboxLog, "date" | "title">) {
   qc.setQueryData<List>(queryKeys.sandboxes.list(), (old) =>
     old && {
       ...old,
       sandboxes: old.sandboxes.map((s) => {
         if (s.id !== sandboxId) return s;
-        const isToday = date === old.today;
         return {
           ...s,
           totalMinutes: Math.max(s.totalMinutes + delta, 0),
-          minutes7d: isToday ? Math.max(s.minutes7d + delta, 0) : s.minutes7d,
-          daily14: isToday
-            ? [...s.daily14.slice(0, -1), Math.max((s.daily14.at(-1) ?? 0) + delta, 0)]
-            : s.daily14,
           lastLogged: delta > 0 && date > (s.lastLogged ?? "") ? date : s.lastLogged,
         };
       }),
     }
   );
-  qc.setQueryData<Record<string, SandboxRuler>>(queryKeys.sandboxes.rulers(), (old) => {
-    if (!old) return old;
-    const ruler = old[sandboxId] ?? { sessions: [], milestones: [] };
-    const sessions = [...ruler.sessions];
+  qc.setQueryData<Record<string, SandboxShelfItem>>(queryKeys.sandboxes.shelf(), (old) => {
+    const item = old?.[sandboxId];
+    if (!old || !item) return old;
+    const recent = [...item.recent];
     if (delta > 0) {
-      // After the sessions up to that day (Undo can bring back an older one).
-      sessions.splice(sessions.findLastIndex(([d]) => d <= date) + 1, 0, [date, delta]);
+      // Before the sessions of that day and earlier ones (Undo can bring back an older one).
+      const i = recent.findIndex((l) => l.date <= date);
+      recent.splice(i < 0 ? recent.length : i, 0, { title, minutes: delta, date });
     } else {
-      // Undo or delete: the latest session with that day and length.
-      const i = sessions.findLastIndex(([d, m]) => d === date && m === -delta);
-      if (i >= 0) sessions.splice(i, 1);
+      const i = recent.findIndex((l) => l.date === date && l.minutes === -delta && l.title === title);
+      if (i >= 0) recent.splice(i, 1);
     }
-    return { ...old, [sandboxId]: { ...ruler, sessions } };
+    return { ...old, [sandboxId]: { ...item, recent: recent.slice(0, 4) } };
   });
   qc.setQueryData<SandboxOverview | null>(queryKeys.sandboxes.overview(sandboxId), (old) =>
     old && {
@@ -171,14 +173,14 @@ export function useLogSandboxTime(sandboxId: string) {
   const qc = useQueryClient();
   const keys = [
     queryKeys.sandboxes.list(),
-    queryKeys.sandboxes.rulers(),
+    queryKeys.sandboxes.shelf(),
     queryKeys.sandboxes.overview(sandboxId),
     queryKeys.sandboxes.logs(sandboxId),
   ] as const;
   const settle = () => {
     qc.invalidateQueries({ queryKey: queryKeys.sandboxes.overview(sandboxId) });
     qc.invalidateQueries({ queryKey: queryKeys.sandboxes.list() });
-    qc.invalidateQueries({ queryKey: queryKeys.sandboxes.rulers() });
+    qc.invalidateQueries({ queryKey: queryKeys.sandboxes.shelf() });
   };
 
   const log = useMutation({
@@ -193,7 +195,7 @@ export function useLogSandboxTime(sandboxId: string) {
         date,
         createdAt: new Date().toISOString(),
       };
-      bumpMinutes(qc, sandboxId, minutes, date);
+      bumpMinutes(qc, sandboxId, minutes, temp);
       qc.setQueryData<SandboxLog[]>(queryKeys.sandboxes.logs(sandboxId), (old) => old && [temp, ...old]);
       return { snap, tempId: temp.id };
     },
@@ -212,7 +214,7 @@ export function useLogSandboxTime(sandboxId: string) {
     },
     onMutate: async (entry) => {
       const snap = await snapshot(qc, keys);
-      bumpMinutes(qc, sandboxId, -entry.minutes, entry.date);
+      bumpMinutes(qc, sandboxId, -entry.minutes, entry);
       qc.setQueryData<SandboxLog[]>(queryKeys.sandboxes.logs(sandboxId), (old) =>
         old?.filter((l) => l.id !== entry.id)
       );
@@ -232,7 +234,7 @@ export function useLogSandboxTime(sandboxId: string) {
     onMutate: async (entry) => {
       const snap = await snapshot(qc, keys);
       const temp: SandboxLog = { ...entry, id: tempId() };
-      bumpMinutes(qc, sandboxId, entry.minutes, entry.date);
+      bumpMinutes(qc, sandboxId, entry.minutes, entry);
       qc.setQueryData<SandboxLog[]>(
         queryKeys.sandboxes.logs(sandboxId),
         (old) =>
@@ -281,7 +283,7 @@ export function useSetMilestone(sandboxId: string) {
     onError: (_e, _v, ctx) => restore(qc, ctx?.snap),
     onSettled: () => {
       qc.invalidateQueries({ queryKey: key });
-      qc.invalidateQueries({ queryKey: queryKeys.sandboxes.rulers() });
+      qc.invalidateQueries({ queryKey: queryKeys.sandboxes.shelf() });
     },
   });
 }

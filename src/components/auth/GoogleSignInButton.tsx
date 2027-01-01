@@ -27,16 +27,10 @@ export function GoogleMark({ className }: { className?: string }) {
  */
 export function GoogleSignInButton({
   next,
-  size = "lg",
-  variant = "default",
-  label = "Continue with Google",
   className,
 }: {
   /** Dashboard path to return to after sign-in (sanitised). */
   next?: string | null;
-  size?: "default" | "lg";
-  variant?: "default" | "outline";
-  label?: string;
   className?: string;
 }) {
   const [pending, setPending] = useState(false);
@@ -65,15 +59,14 @@ export function GoogleSignInButton({
   return (
     <Button
       type="button"
-      size={size}
-      variant={variant}
+      size="lg"
       onClick={signIn}
       disabled={pending}
       aria-live="polite"
       className={cn("gap-2.5", className)}
     >
       {pending ? <Loader2 className="animate-spin" aria-hidden /> : <GoogleMark />}
-      {pending ? "Redirecting to Google…" : label}
+      {pending ? "Redirecting to Google…" : "Continue with Google"}
     </Button>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowUp, CornerDownLeft, Plus, X } from "lucide-react";
+import { CornerDownLeft, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CardFooter, Well } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,7 +18,7 @@ import { SkillChip } from "./SkillLink";
 export const BACKLOG_OLD_DAYS = 7;
 
 /**
- * Tasks with no day yet (the Backlog tab on every day). Tick a few and add them
+ * Tasks with no day yet (a tab under the dial on every day). Tick a few and add them
  * to the open day (or its Tomorrow list); each shows how long it has waited.
  */
 export function BacklogPanel({
@@ -95,36 +95,34 @@ export function BacklogPanel({
                         aria-label={`Select ${item.title}`}
                         className="mt-[7px]"
                       />
-                      <div className="flex min-w-0 flex-1 items-start gap-2 py-[3px] max-sm:flex-wrap max-sm:gap-y-1">
-                        <span className="min-w-0 flex-1 max-sm:basis-full">
-                          <InlineText
-                            value={item.title}
-                            onCommit={(title) => actions.update(item.id, { title })}
-                            wrap
-                            required
-                            readOnly={readOnly}
-                            maxLength={MAX_TRACKER_TITLE_LENGTH}
-                            aria-label="Backlog task"
-                            className="text-sm leading-[19px] font-medium text-foreground"
-                          />
-                        </span>
-                        <SkillChip
-                          value={item}
-                          onChange={(link) => actions.update(item.id, link)}
+                      <div className="min-w-0 flex-1 py-[3px]">
+                        <InlineText
+                          value={item.title}
+                          onCommit={(title) => actions.update(item.id, { title })}
+                          wrap
+                          required
                           readOnly={readOnly}
-                          showEmpty
-                          title={item.title}
-                          emptyClassName="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100 sm:data-[state=open]:opacity-100"
+                          maxLength={MAX_TRACKER_TITLE_LENGTH}
+                          aria-label="Backlog task"
+                          className="text-[13px] leading-[18px] text-foreground"
                         />
-                        <span
-                          title={age === 0 ? "Added today" : `In the backlog for ${age} day${age === 1 ? "" : "s"}`}
-                          className={cn(
-                            "tabular mt-0.5 shrink-0 rounded-full px-1.5 py-px text-[11px]",
-                            age >= BACKLOG_OLD_DAYS ? "bg-warning-soft text-warning" : "bg-surface-3 text-muted-foreground"
-                          )}
-                        >
-                          {age === 0 ? "new" : `${age}d`}
-                        </span>
+                        <div className="flex min-h-5 min-w-0 items-center gap-2 text-[11px] text-muted-foreground">
+                          <SkillChip
+                            value={item}
+                            onChange={(link) => actions.update(item.id, link)}
+                            readOnly={readOnly}
+                            showEmpty
+                            title={item.title}
+                            className={item.skillId ? "min-w-0 shrink bg-transparent px-0" : undefined}
+                            emptyClassName="-ml-1"
+                          />
+                          <span
+                            title={age === 0 ? "Added today" : `In the backlog for ${age} day${age === 1 ? "" : "s"}`}
+                            className={cn("tabular shrink-0", age >= BACKLOG_OLD_DAYS && "text-warning")}
+                          >
+                            {age === 0 ? "new" : `waiting ${age}d`}
+                          </span>
+                        </div>
                       </div>
                       <DurationField
                         value={item.estimateMinutes}
@@ -132,7 +130,7 @@ export function BacklogPanel({
                         readOnly={readOnly}
                         placeholder="Est."
                         aria-label={`Estimate for ${item.title}`}
-                        className="mt-[3px] h-6 w-16 text-xs text-muted-foreground"
+                        className="mt-[3px] h-6 w-14 text-xs text-muted-foreground"
                       />
                       {!readOnly && (
                         <Button
@@ -158,37 +156,41 @@ export function BacklogPanel({
             {!readOnly && <AddBacklogRow onAdd={actions.add} />}
           </Well>
 
-          {items.length > 0 && (
-            <CardFooter className="flex flex-wrap items-center gap-2 px-2.5 pt-1 pb-1.5">
-              <p className="min-w-[10rem] flex-1 text-[13px] text-muted-foreground">
+          {items.length > 0 && !readOnly && (
+            <CardFooter className="flex flex-wrap items-center gap-2 px-2.5 pt-2.5 pb-1.5">
+              <p className="basis-full text-[13px] text-muted-foreground">
                 {picked.length > 0 ? (
                   <>
-                    <span className="tabular text-foreground">{picked.length}</span> selected
-                    {pickedMinutes > 0 && <span className="tabular"> · {formatDuration(pickedMinutes)}</span>}
+                    <span className="tabular text-foreground">{picked.length}</span> ticked
+                    {pickedMinutes > 0 && <span className="tabular">, {formatDuration(pickedMinutes)}</span>}
                   </>
                 ) : (
                   "Tick tasks to pull them into a day."
                 )}
               </p>
-              <Button variant="outline" size="sm" disabled={readOnly || !canAddToTomorrow || picked.length === 0} onClick={() => pull("tomorrow")}>
-                Add to {next}
-              </Button>
-              <Button
-                size="sm"
-                disabled={readOnly || !canAddToDay || picked.length === 0}
-                title={canAddToDay ? undefined : "This day's tasks are locked. Reopen or edit it to add tasks."}
-                onClick={() => pull("day")}
-              >
-                <ArrowUp />
-                Add to {dayLabel}
-              </Button>
+              {picked.length > 0 && (
+                <>
+                  <Button variant="outline" size="sm" className="flex-1" disabled={!canAddToTomorrow} onClick={() => pull("tomorrow")}>
+                    Add to {next}
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="flex-1"
+                    disabled={!canAddToDay}
+                    title={canAddToDay ? undefined : "This day's tasks are locked. Reopen or edit it to add tasks."}
+                    onClick={() => pull("day")}
+                  >
+                    Add to {dayLabel}
+                  </Button>
+                </>
+              )}
             </CardFooter>
           )}
     </>
   );
 }
 
-/** "Add to backlog…": a time at the end of the title becomes the estimate, as in Up next. */
+/** "Add to backlog…": a time at the end of the title becomes the estimate, as in the day's own add row. */
 function AddBacklogRow({ onAdd }: { onAdd: TrackerBacklogActions["add"] }) {
   const ref = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");

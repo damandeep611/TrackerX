@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Well } from "@/components/ui/card";
 import { useDialMode } from "@/hooks/useDialMode";
+import { useNowMinute } from "@/hooks/useNowMinute";
 import { formatClock, minuteOfDay } from "@/lib/day-clock";
 import { formatDuration } from "@/lib/duration";
 import { ease } from "@/lib/motion";
@@ -47,6 +48,8 @@ export function logEntries(day: TrackerDay): LogEntry[] {
 /** The log's list (inside the rail card's Log tab). */
 export function TodayLogList({ entries }: { entries: LogEntry[] }) {
   const [mode] = useDialMode();
+  // The server doesn't know the time zone, so the times wait for the browser.
+  const clockKnown = useNowMinute() !== null;
   const [all, setAll] = useState(false);
   // Entries made after the list mounted get a short highlight as they slide in.
   const [mountedAt] = useState(() => Date.now());
@@ -86,7 +89,7 @@ export function TodayLogList({ entries }: { entries: LogEntry[] }) {
                     transition={{ duration: 1.3, delay: 0.2, ease: "easeOut" }}
                   />
                 )}
-                <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{formatClock(e.minute, mode)}</span>
+                <span className="tabular text-xs whitespace-nowrap text-muted-foreground">{clockKnown && formatClock(e.minute, mode)}</span>
                 <span
                   aria-hidden
                   className={cn("size-1.5 rounded-full", e.done ? "bg-success" : "bg-brand")}

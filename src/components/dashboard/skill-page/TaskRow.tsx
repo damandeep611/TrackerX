@@ -29,7 +29,7 @@ import type { SkillTask, TaskStatus } from "@/types/skillDashboardTypes";
 import { DrawnCheck, StrikeLine, useSettle } from "../tracker/DonePanel";
 import { pointsAt, useFocusedTask } from "../tracker/task-focus";
 import { LogTimeControl } from "./LogTimeControl";
-import { tagFocus, titleFocus, UNTAGGED } from "./SkillSideCards";
+import { TagDot, tagFocus, titleFocus, UNTAGGED } from "./SkillSideCards";
 
 export const STATUS_META: Record<
   TaskStatus,
@@ -43,17 +43,19 @@ export const STATUS_META: Record<
 /**
  * One task. Keyboard (when the row is focused): S = next status, X = done/undo,
  * E = edit, Delete = delete. Finishing draws the check and strikes the title
- * before the row leaves. Lit while its tag or its part of the hours bar is pointed at.
+ * before the row leaves. Lit while its tag or the task itself is pointed at.
  */
 export function TaskRow({
   task,
   skillId,
+  tagColor,
   onStatus,
   onEdit,
   onDelete,
 }: {
   task: SkillTask;
   skillId: string;
+  tagColor: (tag: string) => string;
   onStatus: (task: SkillTask, status: TaskStatus) => void;
   onEdit: (task: SkillTask) => void;
   onDelete: (task: SkillTask) => void;
@@ -148,17 +150,15 @@ export function TaskRow({
             </span>
           </p>
           {(task.description || task.tags.length > 0) && (
-            <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
               {task.tags.map((t) => (
-                <span
-                  key={t}
-                  className="shrink-0 rounded-full bg-surface-3 px-1.5 py-px text-[11px] text-muted-foreground"
-                >
-                  {t}
+                <span key={t} className="flex max-w-full shrink-0 items-center gap-1.5">
+                  <TagDot color={tagColor(t)} />
+                  <span className="truncate">{t}</span>
                 </span>
               ))}
               {task.description && (
-                <span className="truncate text-xs text-subtle-foreground">{task.description}</span>
+                <span className="min-w-0 truncate text-subtle-foreground">{task.description}</span>
               )}
             </div>
           )}
@@ -166,10 +166,19 @@ export function TaskRow({
       </div>
 
       <div className="flex items-center justify-between gap-2 pl-8 sm:justify-end sm:pl-0">
+        {!done && (
+          <LogTimeControl
+            skillId={skillId}
+            taskId={task.id}
+            taskTitle={task.title}
+            disabled={pending}
+            className="sm:translate-x-1.5 sm:opacity-0 sm:transition-[opacity,translate] sm:duration-200 sm:ease-out sm:group-focus-within:translate-x-0 sm:group-focus-within:opacity-100 sm:group-hover:translate-x-0 sm:group-hover:opacity-100"
+          />
+        )}
         <span
           className={cn(
-            "tabular relative min-w-16 rounded-md whitespace-nowrap px-1 py-0.5 text-right text-xs",
-            task.minutes ? "text-foreground" : "text-subtle-foreground"
+            "tabular relative min-w-16 rounded-md whitespace-nowrap px-1 py-0.5 text-right text-[13px] font-medium",
+            task.minutes ? "text-foreground" : "font-normal text-subtle-foreground"
           )}
           title="Time logged on this task"
         >
@@ -185,17 +194,8 @@ export function TaskRow({
               transition={{ duration: 1, ease: "easeOut" }}
             />
           </AnimatePresence>
-          <RollingText value={task.minutes ? formatDuration(task.minutes) : "—"} />
+          <RollingText value={task.minutes ? formatDuration(task.minutes) : "none"} />
         </span>
-        {!done && (
-          <LogTimeControl
-            skillId={skillId}
-            taskId={task.id}
-            taskTitle={task.title}
-            disabled={pending}
-            className="sm:translate-x-1.5 sm:opacity-0 sm:transition-[opacity,translate] sm:duration-200 sm:ease-out sm:group-focus-within:translate-x-0 sm:group-focus-within:opacity-100 sm:group-hover:translate-x-0 sm:group-hover:opacity-100"
-          />
-        )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button

@@ -23,7 +23,7 @@ export const queryKeys = {
   sandboxes: {
     all: ["sandboxes"] as const,
     list: () => [...queryKeys.sandboxes.all, "list"] as const,
-    rulers: () => [...queryKeys.sandboxes.all, "rulers"] as const,
+    shelf: () => [...queryKeys.sandboxes.all, "shelf"] as const,
     detail: (id: string) => [...queryKeys.sandboxes.all, "detail", id] as const,
     overview: (id: string) => [...queryKeys.sandboxes.detail(id), "overview"] as const,
     logs: (id: string) => [...queryKeys.sandboxes.detail(id), "logs"] as const,

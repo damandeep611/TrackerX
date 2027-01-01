@@ -22,6 +22,7 @@ type DayClockProps = {
   /** Only this task's time stays bright. */
   focusedId: string | null;
   ariaLabel: string;
+  className?: string;
 };
 
 /*
@@ -51,7 +52,7 @@ function polar(angleDeg: number, radius: number) {
 /** Position over the SVG box in % (the box scales with the card). */
 function place(angleDeg: number, radius: number) {
   const p = polar(angleDeg, radius);
-  return { left: `${(p.x / VW) * 100}%`, top: `${(p.y / VH) * 100}%`, x: p.x };
+  return { left: `${((p.x / VW) * 100).toFixed(3)}%`, top: `${((p.y / VH) * 100).toFixed(3)}%` };
 }
 
 function arcPath(m1: number, m2: number, mode: DialMode, radius = R): string {
@@ -133,7 +134,7 @@ function Hand({ minute, sweepFrom, mode }: { minute: number; sweepFrom: number; 
     const angle = minuteToAngle(at.get(), mode);
     const tail = polar(angle + 180, 10);
     const tip = polar(angle, R - 13);
-    return `M ${tail.x} ${tail.y} L ${tip.x} ${tip.y}`;
+    return `M ${tail.x.toFixed(2)} ${tail.y.toFixed(2)} L ${tip.x.toFixed(2)} ${tip.y.toFixed(2)}`;
   });
   return <motion.path d={d} stroke="var(--foreground)" strokeWidth={2.75} strokeLinecap="round" />;
 }
@@ -167,6 +168,7 @@ export function DayClock({
   taskIds,
   focusedId,
   ariaLabel,
+  className,
 }: DayClockProps) {
   const showWindow = hasWindow && available !== null && available > 0;
   const windowEnd = available !== null ? start + available : start;
@@ -184,7 +186,7 @@ export function DayClock({
   const first = segments[0]?.from ?? 0;
 
   return (
-    <div className="w-full max-w-[300px]">
+    <div className={cn("w-full max-w-[300px]", className)}>
       <div className="relative" role="img" aria-label={ariaLabel}>
         <svg viewBox={`0 0 ${VW} ${VH}`} className="block h-auto w-full" aria-hidden="true">
           <circle cx={CX} cy={CY} r={R} stroke="var(--surface-3)" strokeWidth={STROKE} fill="none" />

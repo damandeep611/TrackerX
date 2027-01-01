@@ -77,7 +77,7 @@ const calls: Record<keyof typeof actions, (a: Ids) => Promise<unknown>> = {
   getDashboardInsights: () => dashboard.getDashboardInsights(),
 
   getSandboxes: () => sandbox.getSandboxes(),
-  getSandboxRulers: () => sandbox.getSandboxRulers(),
+  getSandboxShelf: () => sandbox.getSandboxShelf(),
   createSandbox: () => sandbox.createSandbox({ name: "new", targetHours: 10 }),
   deleteSandbox: (a) => sandbox.deleteSandbox(a.box),
   setSandboxIcon: (a) => sandbox.setSandboxIcon({ sandboxId: a.box, icon: "code" }),

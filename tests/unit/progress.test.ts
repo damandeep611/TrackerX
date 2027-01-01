@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildProjectInsights, computeStreak, etaAtPace, formatHours, lastNDays, percentChange, projectEta, summarize } from "@/lib/insights";
+import { buildProjectInsights, computeStreak, formatHours, lastNDays, percentChange, summarize } from "@/lib/insights";
 import { buildMarkers, markerStep, stretchMarkers } from "@/lib/milestones";
 
 const today = new Date("2026-12-16T00:00:00Z");
@@ -28,15 +28,6 @@ describe("totals", () => {
     expect(weekly.at(-1)).toMatchObject({ start: "2026-12-10", end: "2026-12-16" });
   });
   it("days run up to today", () => expect(lastNDays(3, today)).toEqual(["2026-12-14", "2026-12-15", "2026-12-16"]));
-});
-
-describe("finish date", () => {
-  it("follows the pace of the last 4 weeks", () => {
-    const insights = buildProjectInsights(new Map([["2026-12-16", 240]]), { minutes: 240, last: "2026-12-16" }, today);
-    expect(projectEta(insights, 6)).toEqual({ weeklyMinutes: 60, remainingMinutes: 120, weeks: 2, date: "2026-12-30" });
-    expect(projectEta(insights, 4)).toMatchObject({ remainingMinutes: 0, date: null });
-    expect(etaAtPace("2026-12-16", 60, 0)).toBeNull();
-  });
 });
 
 it("reads hours and changes", () => {

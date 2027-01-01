@@ -31,10 +31,8 @@ export default async function TrackerRoute({
   const queryClient = getQueryClient();
   await Promise.all([
     queryClient.prefetchQuery({ queryKey: queryKeys.tracker.day(date), queryFn: () => getTrackerDay(date) }),
-    // The skill chips and picker on tasks.
-    tab === "day"
-      ? queryClient.prefetchQuery({ queryKey: queryKeys.skills.list(), queryFn: () => getSkillCard() })
-      : null,
+    // The skill chips and picker on tasks; the colours and the filter in History.
+    queryClient.prefetchQuery({ queryKey: queryKeys.skills.list(), queryFn: () => getSkillCard() }),
     tab === "day"
       ? queryClient.prefetchQuery({ queryKey: queryKeys.tracker.backlog(), queryFn: () => getTrackerBacklog() })
       : null,

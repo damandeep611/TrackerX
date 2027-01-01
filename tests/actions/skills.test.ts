@@ -7,6 +7,7 @@ import { addSkillTask, deleteSkillTask, getSkillTasks, updateSkillTask } from "@
 import { createTimeLog, deleteTimeLog } from "@/actions/timeLogAction";
 import { addBacklogItem, addTrackerTask, getTrackerBacklog, updateTrackerTask } from "@/actions/trackerActions";
 import { ok, refused, taskNamed, TODAY, freshWorld, YESTERDAY } from "../support/world";
+import { shiftDate } from "@/lib/tracker";
 
 freshWorld();
 
@@ -31,7 +32,7 @@ async function totals(skillId: string) {
     card: Math.round(cards.find((s) => s.id === skillId)!.currentHours * 60),
     page: insights.totalMinutes,
     sessions: sessions.minutes,
-    overview: dashboard.skills[skillId]?.minutes7d ?? 0,
+    overview: Object.values(dashboard.skills[skillId]?.days ?? {}).reduce((a, b) => a + b, 0),
   };
 }
 const everywhere = (n: number) => ({ card: n, page: n, sessions: n, overview: n });
@@ -75,6 +76,37 @@ describe("a skill's hours", () => {
     await ok(addTrackerTask({ date: TODAY, title: "Practice", skillId: skill.id, actualMinutes: 25 }));
     await deleteSkillCard(skill.id);
     expect(await taskNamed("Practice")).toMatchObject({ actualMinutes: 25, skillId: null });
+  });
+});
+
+describe("the forecast's weeks", () => {
+  it("hold every minute, by task, linked and older time included", async () => {
+    const skill = await addSkill("Piano", ["scales"]);
+    const task = await addTask(skill.id, "Scales", ["scales"]);
+    await ok(log(skill.id, task.id, 60));
+    await ok(log(skill.id, task.id, 15, shiftDate(TODAY, 1))); // "tomorrow" in another time zone
+    const linked = (date: string, actualMinutes: number) =>
+      ok(addTrackerTask({ date, title: "Practice", skillId: skill.id, skillTag: "scales", actualMinutes }));
+    await linked(shiftDate(TODAY, -7), 30);
+    await linked(shiftDate(TODAY, -90), 20);
+    await linked(shiftDate(TODAY, -91), 40);
+
+    const { weeks, parts, totalMinutes, pace } = await getSkillInsights(skill.id);
+    expect(weeks).toHaveLength(13);
+    expect(weeks.at(-1)).toEqual({ start: "2026-12-10", end: TODAY, minutes: 75 });
+    expect([weeks[0].minutes, weeks[11].minutes]).toEqual([20, 30]);
+    expect(totalMinutes).toBe(165);
+    const practice = parts.find((p) => p.title === "Practice")!;
+    expect(practice).toMatchObject({ tags: ["scales"], before: 40 });
+    expect([practice.weeks[0], practice.weeks[11]]).toEqual([20, 30]);
+    expect(parts.reduce((s, p) => s + p.before + p.weeks.reduce((a, b) => a + b, 0), 0)).toBe(165);
+    expect(pace).toEqual({ weeklyMinutes: (105 / 8) * 7, runDays: 8 });
+    // The Overview dates the same pace, from the same days.
+    expect((await getDashboardInsights()).skills[skill.id]).toEqual({
+      days: { [TODAY]: 75, [shiftDate(TODAY, -7)]: 30, [shiftDate(TODAY, -90)]: 20 },
+      lastLogged: shiftDate(TODAY, 1),
+      pace,
+    });
   });
 });
 

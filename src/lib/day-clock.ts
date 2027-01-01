@@ -168,7 +168,7 @@ export type DayPlan = {
   timeLeft: number | null;
 };
 
-/** The rest of today, task by task: the current one first, then Up next in order. */
+/** The rest of today, task by task: the current one first, then the rest in order. */
 export function planAhead(
   day: Pick<TrackerDay, "availableFrom" | "availableMinutes">,
   current: TrackerTask | null,
@@ -195,7 +195,7 @@ export function planAhead(
 }
 
 /**
- * How many Up next tasks still fit before the window ends, counting from now.
+ * How many open tasks still fit before the window ends, counting from now.
  * The Now task's unfinished part comes off first; tasks are taken in order and
  * the run stops at the first one without an estimate or the first that doesn't fit.
  * Null when no window is set (no marker then).
