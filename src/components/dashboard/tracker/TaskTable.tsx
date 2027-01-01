@@ -430,7 +430,8 @@ function TaskRow({
   const underTitle = start ? "col-start-3 -col-end-1" : "col-start-2 -col-end-1 sm:col-start-3";
 
   // Blocks follow the estimate; with none yet, one full ladder becomes the estimate.
-  // Another preset is another ladder, so the ticked blocks start over (the logged time stays).
+  // Another preset is another ladder, so the ticked blocks start over (the logged time stays) and a carried
+  // task's earlier blocks go: the new ladder is for what's left.
   const setBlocks = (preset: number | null) => {
     if (preset === task.blockSize) return;
     onUpdate({

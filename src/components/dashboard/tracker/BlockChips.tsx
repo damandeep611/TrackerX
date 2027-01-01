@@ -19,7 +19,8 @@ export function ladderPreview(preset: number, estimate: number | null): string {
  * "Break into blocks" under a task's title: one chip per block, tapped in any
  * order. A tap logs that block; tapping a done one takes its time back. Time
  * added anywhere else fills the open blocks from the left (`blockStates`). The
- * tap that completes the last open block also marks the task done.
+ * tap that completes the last open block also marks the task done. Blocks done on
+ * an earlier day stay ticked, dimmed and locked.
  */
 export function BlockChips({
   task,
@@ -50,11 +51,13 @@ export function BlockChips({
         const tooBig = !b.done && logRoom !== null && b.tapMinutes > logRoom;
         const overCap = !b.done && actual + b.tapMinutes > MAX_TRACKER_TASK_MINUTES;
         const disabled = readOnly || task.done || !b.canTap || tooBig || overCap;
-        const label = b.done
-          ? `Block ${i + 1} (${b.minutes}m) done${disabled ? "" : `, tap to take ${time} back`}`
-          : tooBig
-            ? `Block ${i + 1}: ${time} doesn't fit in the day's logged time`
-            : `Log block ${i + 1} (${time})${b.finishes ? " and finish the task" : ""}`;
+        const label = b.locked
+          ? `Block ${i + 1} (${b.minutes}m) done on an earlier day`
+          : b.done
+            ? `Block ${i + 1} (${b.minutes}m) done${disabled ? "" : `, tap to take ${time} back`}`
+            : tooBig
+              ? `Block ${i + 1}: ${time} doesn't fit in the day's logged time`
+              : `Log block ${i + 1} (${time})${b.finishes ? " and finish the task" : ""}`;
         return (
           <button
             key={i}
@@ -70,9 +73,11 @@ export function BlockChips({
             }}
             className={cn(
               "tabular relative inline-flex h-6 min-w-[2.625rem] items-center justify-center gap-1 overflow-hidden rounded-full border px-2 text-[11.5px] outline-none transition-[background-color,border-color,color,transform] duration-200 focus-visible:ring-[3px] focus-visible:ring-ring enabled:active:scale-95",
-              b.done
-                ? "border-success/45 bg-success-soft text-success enabled:hover:border-success"
-                : "border-border-strong text-foreground enabled:hover:border-brand enabled:hover:bg-brand-soft",
+              b.locked
+                ? "border-transparent bg-success-soft/60 text-success"
+                : b.done
+                  ? "border-success/45 bg-success-soft text-success enabled:hover:border-success"
+                  : "border-border-strong text-foreground enabled:hover:border-brand enabled:hover:bg-brand-soft",
               disabled && !b.done && "cursor-default opacity-60"
             )}
           >

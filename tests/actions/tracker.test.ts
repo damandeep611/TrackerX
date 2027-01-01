@@ -55,8 +55,9 @@ describe("tasks", () => {
   it("come back from a delete with their time, logs and blocks", async () => {
     const logs = [{ minutes: 10, loggedAt: "2026-12-16T10:00:00.000Z", fromDone: false }];
     const blockTaps = [{ block: 4, minutes: 10 }];
-    await add("back", { actualMinutes: 10, blockSize: 50, blockTaps, logs });
-    expect(await taskNamed("back")).toMatchObject({ actualMinutes: 10, blockSize: 50, blockTaps, logs });
+    const earlierBlocks = [{ block: 0, minutes: 50 }];
+    await add("back", { actualMinutes: 10, blockSize: 50, blockTaps, earlierBlocks, logs });
+    expect(await taskNamed("back")).toMatchObject({ actualMinutes: 10, blockSize: 50, blockTaps, earlierBlocks, logs });
   });
 
   it("refuse input the app never sends", async () => {
@@ -255,6 +256,24 @@ describe("from yesterday", () => {
     expect(carryIn?.planned.map((p) => p.title)).toEqual(["open"]);
     expect(await ok(importCarryIn({ date: TODAY }))).toMatchObject({ added: 1 });
     expect((await taskNamed("open")).carriedFrom).toBe(YESTERDAY);
+  });
+
+  it.each([["left open", false], ["closed", true]])("keeps done blocks and asks only for the rest (day %s)", async (_, close) => {
+    const more = { estimateMinutes: 100, blockSize: 40, actualMinutes: 40, blockTaps: [{ block: 0, minutes: 40 }] };
+    await add("blocks", more, YESTERDAY);
+    await add("plain", { estimateMinutes: 60, actualMinutes: 20 }, YESTERDAY);
+    if (close) await ok(closeTrackerDay({ date: YESTERDAY }));
+    await ok(importCarryIn({ date: TODAY }));
+
+    const task = await taskNamed("blocks");
+    expect(task).toMatchObject({ estimateMinutes: 60, actualMinutes: null, blockSize: 40, blockTaps: [], logs: [] });
+    expect(blockStates(task).map((b) => [b.minutes, b.locked])).toEqual([[40, true], [30, false], [20, false], [10, false]]);
+    expect((await taskNamed("plain")).estimateMinutes).toBe(40);
+    // Yesterday keeps its own time.
+    expect((await getTrackerDay(YESTERDAY)).day.tasks[0]).toMatchObject({ estimateMinutes: 100, actualMinutes: 40 });
+
+    await ok(updateTrackerTask({ taskId: task.id, patch: { blockSize: 50, blockTaps: [] } }));
+    expect(blockStates(await taskNamed("blocks")).map((b) => b.minutes)).toEqual([50, 10]);
   });
 
   it("looks back 14 days, only for today, and stays away once dismissed", async () => {

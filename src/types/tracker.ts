@@ -33,6 +33,13 @@ export interface BlockTap {
   minutes: number;
 }
 
+/** Time a carried task's block already had when it came to this day. */
+export interface EarlierBlock {
+  /** Index in the task's block ladder. */
+  block: number;
+  minutes: number;
+}
+
 export interface TrackerTask {
   id: string;
   title: string;
@@ -48,6 +55,8 @@ export interface TrackerTask {
   blockSize: number | null;
   /** Blocks ticked by tapping, oldest tap first (see `blockStates`). */
   blockTaps: BlockTap[];
+  /** Blocks (or parts of them) filled on earlier days. Not in `actualMinutes` or the estimate, which are this day's. */
+  earlierBlocks: EarlierBlock[];
   /** Skill this task's logged time counts toward; null = none. */
   skillId: string | null;
   /** One of that skill's tags. */

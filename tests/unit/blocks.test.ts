@@ -1,17 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { adjustLogs, blockLadder, blockStates, keptTaps, withoutDoneLogs } from "@/lib/tracker";
-import { BLOCK_PRESETS, type BlockTap } from "@/types/tracker";
+import { adjustLogs, blockLadder, blockStates, carriedBlocks, carriedEstimate, keptTaps, withoutDoneLogs } from "@/lib/tracker";
+import { BLOCK_PRESETS, type BlockTap, type EarlierBlock } from "@/types/tracker";
 
-type Task = { blockSize: number; estimateMinutes: number | null; actualMinutes: number; blockTaps: BlockTap[] };
+type Task = { blockSize: number; estimateMinutes: number | null; actualMinutes: number; blockTaps: BlockTap[]; earlierBlocks: EarlierBlock[] };
 
 const task = (estimateMinutes: number | null, actualMinutes = 0, blockSize = 40): Task => ({
-  blockSize, estimateMinutes, actualMinutes, blockTaps: [],
+  blockSize, estimateMinutes, actualMinutes, blockTaps: [], earlierBlocks: [],
 });
 const tap = (t: Task, i: number): Task => {
   const b = blockStates(t)[i];
   return { ...t, actualMinutes: t.actualMinutes + (b.done ? -b.tapMinutes : b.tapMinutes), blockTaps: b.tapsAfter };
 };
 const filled = (t: Task) => blockStates(t).map((b) => b.filled);
+const nextDay = (t: Task): Task => ({
+  ...t, estimateMinutes: carriedEstimate(t.estimateMinutes, t.actualMinutes), actualMinutes: 0, blockTaps: [], earlierBlocks: carriedBlocks(t),
+});
 
 describe("blockLadder", () => {
   it("drops by 10, repeats to cover the estimate and trims the last block", () => {
@@ -64,6 +67,15 @@ describe("tapping blocks", () => {
           t = { ...t, actualMinutes: t.actualMinutes + 15 };
           continue;
         }
+        if (random(8) === 0) {
+          const carried = nextDay(t);
+          const over = blockStates(t).every((b) => b.done);
+          if (!same(filled(carried), over ? filled({ ...t, actualMinutes: 0, blockTaps: [], earlierBlocks: [] }) : filled(t))) {
+            expect.fail(`the next day changed the blocks: ${JSON.stringify(t)}`);
+          }
+          t = carried;
+          continue;
+        }
         const before = blockStates(t);
         const i = random(before.length);
         if (!before[i].canTap) continue;
@@ -81,6 +93,42 @@ describe("tapping blocks", () => {
         t = next;
       }
     }
+  });
+});
+
+describe("blocks on the next day", () => {
+  it("stay where they were, ticked and locked; the rest can be finished", () => {
+    let t = nextDay(tap(tap(task(100), 0), 3));
+    expect(t.estimateMinutes).toBe(50);
+    expect(blockStates(t).map((b) => [b.minutes, b.done, b.locked, b.canTap])).toEqual([
+      [40, true, true, false],
+      [30, false, false, true],
+      [20, false, false, true],
+      [10, true, true, false],
+    ]);
+    t = tap(t, 1);
+    expect(t.actualMinutes).toBe(30);
+    expect(blockStates(t)[2].finishes).toBe(true);
+    t = nextDay(t);
+    expect(t.estimateMinutes).toBe(20);
+    expect(blockStates(t).map((b) => b.locked)).toEqual([true, true, false, true]);
+  });
+
+  it("a part-filled block keeps its part, and undoing leaves it", () => {
+    const t = nextDay(task(100, 55));
+    expect(filled(t)).toEqual([40, 15, 0, 0]);
+    expect(blockStates(t)[1].tapMinutes).toBe(15);
+    expect(filled(tap(tap(t, 1), 1))).toEqual([40, 15, 0, 0]);
+  });
+
+  it("another estimate keeps the earlier time, even when its block is gone", () => {
+    const t = nextDay(tap(task(100), 3));
+    expect(filled({ ...t, estimateMinutes: 110 })).toEqual([0, 0, 0, 10, 0]);
+    expect(blockStates({ ...t, estimateMinutes: 50 }).map((b) => [b.minutes, b.filled])).toEqual([[40, 10], [20, 0]]);
+  });
+
+  it("start over when every block was full but the task wasn't finished", () => {
+    expect(nextDay(task(100, 110))).toMatchObject({ estimateMinutes: 100, earlierBlocks: [] });
   });
 });
 

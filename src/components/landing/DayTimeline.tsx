@@ -293,6 +293,7 @@ const DEMO_TASK: TrackerTask = {
   carriedFrom: null,
   blockSize: null,
   blockTaps: [],
+  earlierBlocks: [],
   skillId: null,
   skillTag: null,
   logs: [],

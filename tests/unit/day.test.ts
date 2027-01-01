@@ -6,7 +6,7 @@ import type { TrackerTask } from "@/types/tracker";
 const DAY = "2026-12-16";
 const task = (id: string, more: Partial<TrackerTask> = {}): TrackerTask => ({
   id, title: id, estimateMinutes: null, actualMinutes: null, done: false, carry: true, carriedFrom: null,
-  blockSize: null, blockTaps: [], skillId: null, skillTag: null, logs: [], ...more,
+  blockSize: null, blockTaps: [], earlierBlocks: [], skillId: null, skillTag: null, logs: [], ...more,
 });
 const at = (hour: number, minute = 0) => new Date(2026, 11, 16, hour, minute).toISOString();
 const log = (minutes: number, loggedAt: string) => ({ minutes, loggedAt, fromDone: false });

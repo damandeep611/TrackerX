@@ -2,7 +2,7 @@
  * Pure helpers for the daily tracker (shared by client and server).
  */
 import { formatDuration, parseDuration } from "@/lib/duration";
-import type { BlockTap, TrackerDay, TrackerDaySummary, TrackerTask, TrackerTimeLog } from "@/types/tracker";
+import type { BlockTap, EarlierBlock, TrackerDay, TrackerDaySummary, TrackerTask, TrackerTimeLog } from "@/types/tracker";
 import { MAX_TRACKER_TASK_MINUTES } from "@/types/tracker";
 
 /**
@@ -274,21 +274,44 @@ export function blockLadder(preset: number, estimate: number | null): number[] {
   return out;
 }
 
-type BlockTask = Pick<TrackerTask, "blockSize" | "estimateMinutes" | "actualMinutes" | "blockTaps">;
+type BlockTask = Pick<TrackerTask, "blockSize" | "estimateMinutes" | "actualMinutes" | "blockTaps" | "earlierBlocks">;
+
+/**
+ * A task's blocks: the ladder covers earlier days' time plus this day's
+ * estimate, so a carried task keeps the chips it had. `earlier` = minutes each
+ * block came with (time whose block is gone, after an estimate change, fills
+ * from the left); `room` = what this day can still put in it.
+ */
+function taskLadder(task: BlockTask & { blockSize: number }): { ladder: number[]; earlier: number[]; room: number[] } {
+  const before = task.earlierBlocks.reduce((s, b) => s + b.minutes, 0);
+  const ladder = blockLadder(task.blockSize, task.estimateMinutes && task.estimateMinutes + before);
+  const earlier = ladder.map(() => 0);
+  let loose = before;
+  const put = (i: number, minutes: number) => {
+    const take = Math.min(ladder[i] - earlier[i], minutes);
+    earlier[i] += take;
+    loose -= take;
+  };
+  for (const b of task.earlierBlocks) if (b.block < ladder.length) put(b.block, b.minutes);
+  for (const i of ladder.keys()) put(i, loose);
+  return { ladder, earlier, room: ladder.map((m, i) => m - earlier[i]) };
+}
+
+const hasBlocks = (task: BlockTask): task is BlockTask & { blockSize: number } => !!task.blockSize;
 
 /**
  * The taps the logged time still covers. When the time was lowered, the newest
  * taps go first; blocks the ladder no longer has are dropped.
  */
 export function keptTaps(task: BlockTask): BlockTap[] {
-  if (!task.blockSize) return [];
-  const ladder = blockLadder(task.blockSize, task.estimateMinutes);
+  if (!hasBlocks(task)) return [];
+  const sizes = taskLadder(task).room;
   const kept: BlockTap[] = [];
   let room = task.actualMinutes ?? 0;
   let full = false;
   for (const tap of task.blockTaps) {
-    const size = ladder[tap.block];
-    if (size === undefined || kept.some((k) => k.block === tap.block)) continue;
+    const size = sizes[tap.block];
+    if (!size || kept.some((k) => k.block === tap.block)) continue;
     if (tap.minutes > 0) {
       full ||= size > room;
       if (full) continue;
@@ -324,8 +347,10 @@ function fillBlocks(ladder: number[], taps: BlockTap[], actual: number): { fille
 export interface BlockState {
   minutes: number;
   done: boolean;
-  /** Minutes already in it (= `minutes` when done). */
+  /** Minutes already in it (= `minutes` when done), earlier days included. */
   filled: number;
+  /** Filled on earlier days: it stays ticked and can't be tapped. */
+  locked: boolean;
   /** What tapping it does: log (open) or take back (done) this many minutes. */
   tapMinutes: number;
   /** `blockTaps` after the tap. */
@@ -342,46 +367,63 @@ export interface BlockState {
  * blocks from the left.
  */
 export function blockStates(task: BlockTask): BlockState[] {
-  if (!task.blockSize) return [];
-  const ladder = blockLadder(task.blockSize, task.estimateMinutes);
+  if (!hasBlocks(task)) return [];
+  const { ladder, earlier, room } = taskLadder(task);
   const actual = task.actualMinutes ?? 0;
   const taps = keptTaps(task);
-  const { filled, over } = fillBlocks(ladder, taps, actual);
-  const isDone = (i: number) => filled[i] === ladder[i];
+  const { filled, over } = fillBlocks(room, taps, actual);
+  const isDone = (i: number) => filled[i] === room[i];
   const tapped = (i: number) => taps.find((t) => t.block === i && t.minutes > 0);
   const openCount = ladder.filter((_, i) => !isDone(i)).length;
   // Blocks filled by other time count as tapped once another one is undone, so they stay done.
   const settled = [
-    ...ladder.map((minutes, block) => ({ block, minutes })).filter((t) => isDone(t.block) && !tapped(t.block)),
+    ...room
+      .map((minutes, block) => ({ block, minutes }))
+      .filter((t) => t.minutes > 0 && isDone(t.block) && !tapped(t.block)),
     ...taps.filter((t) => t.minutes > 0 || !isDone(t.block)),
   ];
 
   return ladder.map((minutes, i) => {
+    if (room[i] === 0) {
+      return { minutes, done: true, filled: minutes, locked: true, tapMinutes: 0, tapsAfter: taps, finishes: false, canTap: false };
+    }
     if (!isDone(i)) {
-      const need = minutes - filled[i];
+      const need = room[i] - filled[i];
       return {
         minutes,
         done: false,
-        filled: filled[i],
+        filled: earlier[i] + filled[i],
+        locked: false,
         tapMinutes: need,
         tapsAfter: [...taps.filter((t) => t.block !== i), { block: i, minutes: need }],
         finishes: openCount === 1,
         canTap: true,
       };
     }
-    const back = tapped(i)?.minutes ?? minutes;
+    const back = tapped(i)?.minutes ?? room[i];
     const rest = settled.filter((t) => t.block !== i);
     // Other time would move into the block just undone: hold it open, so that time stays where it was.
-    const after = fillBlocks(ladder, rest, actual - back).filled;
-    const hold = after[i] === minutes || (back === minutes && after.some((m, j) => j !== i && m !== filled[j]));
+    const after = fillBlocks(room, rest, actual - back).filled;
+    const hold = after[i] === room[i] || (back === room[i] && after.some((m, j) => j !== i && m !== filled[j]));
     return {
       minutes,
       done: true,
       filled: minutes,
+      locked: false,
       tapMinutes: back,
       tapsAfter: hold ? [...rest, { block: i, minutes: 0 }] : rest,
       finishes: false,
       canTap: over < back,
     };
   });
+}
+
+/**
+ * What a carried task's blocks bring to the next day, next to `carriedEstimate`.
+ * Nothing once every block is full: the estimate starts over, so the blocks do too.
+ */
+export function carriedBlocks(task: BlockTask): EarlierBlock[] {
+  const blocks = blockStates(task);
+  if (blocks.every((b) => b.done)) return [];
+  return blocks.flatMap((b, block) => (b.filled > 0 ? [{ block, minutes: b.filled }] : []));
 }

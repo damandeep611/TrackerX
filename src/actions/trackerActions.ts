@@ -7,7 +7,7 @@ import { trackerBacklog, trackerDays, trackerTaskLogs, trackerTasks, trackerTomo
 import { overLimit } from "@/lib/rate-limit";
 import { requireUser } from "@/lib/require-user";
 import { getOwnedBacklogItem, getOwnedTomorrowItem, getOwnedTrackerTask, NotFoundError } from "@/lib/ownership";
-import { BACKLOG_HAS_TIME_MESSAGE, carriedEstimate, dayFullMessage, dayLogCap, keptTaps, shiftDate, summarizeDay } from "@/lib/tracker";
+import { BACKLOG_HAS_TIME_MESSAGE, carriedBlocks, carriedEstimate, dayFullMessage, dayLogCap, keptTaps, shiftDate, summarizeDay } from "@/lib/tracker";
 import { resolveSkillLink } from "@/lib/skill-tags";
 import { defaultWindow } from "@/lib/user-settings";
 import { getUserNow, getUserToday } from "@/lib/user-today";
@@ -56,6 +56,14 @@ const zBlockTaps = z
     })
   )
   .max(100);
+const zEarlierBlocks = z
+  .array(
+    z.object({
+      block: z.number().int().min(0).max(MAX_TRACKER_TASK_MINUTES),
+      minutes: z.number().int().min(1).max(MAX_TRACKER_TASK_MINUTES),
+    })
+  )
+  .max(100);
 /** A skill link: always sent together, checked with `resolveSkillLink`. */
 const zLink = { skillId: zId.nullable().optional(), skillTag: zSkillTag.nullable().optional() };
 
@@ -69,6 +77,7 @@ const taskCols = {
   carriedFrom: trackerTasks.carriedFrom,
   blockSize: trackerTasks.blockSize,
   blockTaps: trackerTasks.blockTaps,
+  earlierBlocks: trackerTasks.earlierBlocks,
   skillId: trackerTasks.skillId,
   skillTag: trackerTasks.skillTag,
 };
@@ -283,8 +292,19 @@ async function computeCarryIn(userId: string, date: string): Promise<TrackerCarr
     db.select(tomorrowCols).from(trackerTomorrow).where(eq(trackerTomorrow.dayId, prev.id)).orderBy(asc(trackerTomorrow.position)),
   ]);
   if (carried.length === 0 && planned.length === 0) return null;
-  // Carried tasks start fresh on the new day, so they bring no time logs.
-  return { fromDate: prev.date, carried: carried.map((c) => ({ ...c, logs: [] })), planned };
+  // The logged time stays on its own day: a carried task brings the rest of its estimate and its ticked blocks.
+  return {
+    fromDate: prev.date,
+    carried: carried.map((c) => ({
+      ...c,
+      estimateMinutes: carriedEstimate(c.estimateMinutes, c.actualMinutes),
+      actualMinutes: null,
+      blockTaps: [],
+      earlierBlocks: carriedBlocks(c),
+      logs: [],
+    })),
+    planned,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -425,6 +445,8 @@ const addTaskInput = z.object({
   carriedFrom: zDateKey.nullable().optional(),
   blockSize: zBlockSize.optional(),
   blockTaps: zBlockTaps.optional(),
+  /** Undo of a delete: the blocks a carried task came with. */
+  earlierBlocks: zEarlierBlocks.optional(),
   ...zLink,
   /** Insert at this index (Undo of a delete); appended when omitted. */
   index: z.number().int().min(0).max(MAX_TASKS_PER_DAY).optional(),
@@ -476,6 +498,7 @@ export async function addTrackerTask(input: z.input<typeof addTaskInput>): Promi
           carriedFrom: data.carriedFrom ?? null,
           blockSize: data.blockSize ?? null,
           blockTaps: data.blockTaps ?? [],
+          earlierBlocks: data.earlierBlocks ?? [],
           ...link,
         })
         .returning(taskCols);
@@ -557,6 +580,8 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
     if (data.patch.skillId !== undefined || data.patch.skillTag !== undefined) {
       Object.assign(patch, await resolveSkillLink(userId, data.patch.skillId, data.patch.skillTag));
     }
+    // Another preset is another ladder, for what's left of the estimate.
+    if (data.patch.blockSize !== undefined) patch.earlierBlocks = [];
     if (Object.keys(patch).length > 0) {
       await db.transaction(async (tx) => {
         if (data.patch.actualMinutes !== undefined) await lockDay(tx, task.dayId);
@@ -567,6 +592,7 @@ export async function updateTrackerTask(input: z.input<typeof taskPatchInput>): 
             estimateMinutes: trackerTasks.estimateMinutes,
             blockSize: trackerTasks.blockSize,
             blockTaps: trackerTasks.blockTaps,
+            earlierBlocks: trackerTasks.earlierBlocks,
           })
           .from(trackerTasks)
           .where(eq(trackerTasks.id, task.id));
@@ -764,7 +790,8 @@ const dateInput = z.object({ date: zDateKey });
 /**
  * Adds the previous day's Tomorrow list, then its carried tasks, after the
  * day's own tasks. Titles already on the day (or repeated) are skipped; a
- * planned item that was also carried keeps the carried task's details.
+ * planned item that was also carried keeps the carried task's details. Blocks
+ * done before come along ticked, whether or not that day was closed.
  */
 export async function importCarryIn(input: z.input<typeof dateInput>): Promise<Result<{ added: number }>> {
   const userId = await requireUser();
@@ -788,16 +815,28 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
 
     if (carryIn) {
       const carriedByTitle = new Map(carryIn.carried.map((c) => [c.title.toLowerCase(), c]));
+      // Items "Close the day" moved: their blocks are read from the task they came from.
+      const sourceIds = carryIn.planned.flatMap((p) => p.sourceTaskId ?? []);
+      const sources = new Map(
+        sourceIds.length === 0
+          ? []
+          : (await tx.select(taskCols).from(trackerTasks).where(inArray(trackerTasks.id, sourceIds))).map((t) => [
+              t.id,
+              { blockSize: t.blockSize, earlierBlocks: carriedBlocks(t) },
+            ])
+      );
       const candidates = [
         ...carryIn.planned.map((p) => {
           const c = carriedByTitle.get(p.title.toLowerCase());
+          const blocks = (p.sourceTaskId && sources.get(p.sourceTaskId)) || c;
           return {
             title: p.title,
             estimateMinutes: p.estimateMinutes ?? c?.estimateMinutes ?? null,
             // Moved by "Close the day" (carriedFrom set) or also carried: it keeps its first day.
             carried: !!c || !!p.carriedFrom,
             origin: p.carriedFrom ?? c?.carriedFrom ?? null,
-            blockSize: c?.blockSize ?? null,
+            blockSize: blocks?.blockSize ?? null,
+            earlierBlocks: blocks?.earlierBlocks ?? [],
             ...linkOf(p.skillId ? p : c),
           };
         }),
@@ -807,6 +846,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           carried: true,
           origin: c.carriedFrom,
           blockSize: c.blockSize,
+          earlierBlocks: c.earlierBlocks,
           ...linkOf(c),
         })),
       ];
@@ -822,6 +862,7 @@ export async function importCarryIn(input: z.input<typeof dateInput>): Promise<R
           // Keep the first day across repeated carry-overs so "added N days ago" stays honest.
           carriedFrom: c.carried ? (c.origin ?? carryIn.fromDate) : null,
           blockSize: c.blockSize,
+          earlierBlocks: c.earlierBlocks,
           ...linkOf(c),
         });
       }

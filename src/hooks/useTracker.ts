@@ -181,7 +181,8 @@ export function useTrackerActions(date: string): TrackerDayActions {
   };
 
   /** A task after a patch, with its time logs kept in step (as the server does). */
-  const patched = (t: TrackerTask, patch: TrackerTaskPatch): TrackerTask => {
+  const patched = (task: TrackerTask, patch: TrackerTaskPatch): TrackerTask => {
+    const t = patch.blockSize === undefined ? task : { ...task, earlierBlocks: [] };
     if (patch.actualMinutes !== undefined) {
       const before = t.actualMinutes ?? 0;
       const after = patch.actualMinutes ?? 0;
@@ -248,6 +249,7 @@ export function useTrackerActions(date: string): TrackerDayActions {
         carriedFrom: null,
         blockSize: null,
         blockTaps: [],
+        earlierBlocks: [],
         skillId,
         skillTag,
         logs: [],
@@ -578,6 +580,7 @@ export function useBacklogActions(date: string): TrackerBacklogActions {
                       carriedFrom: age(x),
                       blockSize: null,
                       blockTaps: [],
+                      earlierBlocks: [],
                       skillId: x.skillId,
                       skillTag: x.skillTag,
                       logs: [],

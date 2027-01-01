@@ -1,0 +1,1 @@
+ALTER TABLE "tracker_tasks" ADD COLUMN "earlier_blocks" jsonb DEFAULT '[]'::jsonb NOT NULL;
